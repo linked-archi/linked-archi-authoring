@@ -1,0 +1,49 @@
+# Working on linked-archi-authoring
+
+| Path | Holds |
+|---|---|
+| `README.md` | what the package is, installing it, a first run |
+| `apm.yml` | the APM manifest: the skills the package installs |
+| `skills/<name>/` | one Agent Skill: `SKILL.md`, `references/`, `assets/`, and its runtime in `scripts/` |
+| `tests/` | the tests, and `validate_skills.py`, which checks every `SKILL.md` |
+| `tools/` | maintainer scripts that build committed assets; never installed |
+| `CHANGELOG.md` | what changed, for whoever installs the package |
+
+## Principles and conventions
+
+- **la-gram's form is the contract.** A file the skills write must open in la-gram and come out
+  of its *Save* unchanged, so that `git diff` shows the change and nothing else. Write RDF, then
+  let `la-gram-git fix` lay the file out; never format a model file by hand. Every write compares
+  the file before and after, triple by triple, against the planned change, and `la-gram-git check`
+  must pass on it whenever it passed on the original.
+- **Names follow la-gram's layout.** Elements, relationships, views and folders are
+  `{namespace}{kind}/{uuid}`; boxes and lines are `{view}#node-{uuid}` and `{view}#link-{uuid}`;
+  parts of a line are named after it. A name that exists is never changed.
+- **The metamodel is data.** What a relationship class is written as comes from
+  `assets/relationship-forms.json`, built from the ontologies by `tools/build_relationship_forms.py`
+  (`make forms`): don't edit the table by hand, and don't code a modelling language's rules.
+- **Dry run first.** A command that changes a model writes to its work folder and reports; it
+  changes the model only with `--write` or `--out`, and only when no check failed.
+- **A skill is self-contained.** Its runtime code and assets live in its own directory, so that
+  installing it is a copy or a link. The only dependencies are Python with pyoxigraph and PyYAML,
+  and la-gram-git from npm.
+- **`SKILL.md`** has only the frontmatter keys `tests/validate_skills.py` accepts, and its
+  version matches `apm.yml`. Detail goes to `references/`, loaded when the task needs it.
+- **Invented data only.** Examples, tests and documentation use `example.org` and Acme. No real
+  organisation's model, names or IRIs, in files or in commit messages.
+- **Comments** say why.
+- **No working notes.** Don't add `.agents/`, `.kiro/`, `todo/`, plan or proposal files.
+
+## Finishing a change
+
+1. **Tests.** `make check` validates the skills and runs the tests. Run them once with
+   la-gram-git available too, so that the round trip through it runs:
+   `LA_GRAM_GIT="node /path/to/la-gram-git.js" make test`, or with `la-gram-git` on `PATH`. A
+   fixed bug gets a test that fails without the fix.
+2. **Assets.** After a change to the metamodels, `make forms KERNEL=/path/to/kernel`. The table
+   records the license of each namespace it draws on; `NOTICE` states it, and a test fails when
+   they differ. After a change to the example's builder, `make example`, which must pass
+   `la-gram-git check`.
+3. **Documentation.** The skill's `SKILL.md` and `references/` describe what the commands do;
+   `README.md` stays short.
+4. **`CHANGELOG.md`**, under *Unreleased*, written for someone who installs the package.

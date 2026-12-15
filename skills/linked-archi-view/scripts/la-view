@@ -1,0 +1,16 @@
+#!/usr/bin/env python3
+"""Executable owned by linked-archi-view."""
+import os
+import sys
+
+sys.dont_write_bytecode = True  # no __pycache__ inside an installed skill
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
+from linked_archi_view.bootstrap import ensure_runtime  # noqa: E402
+
+ensure_runtime()
+
+from linked_archi_view.cli import main  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,32 @@
+# An example spec: copy it into the work directory and adapt it; never keep one in a model's
+# repository. It draws, in acme-shop.trig beside it, which applications write and read the order
+# data: writer → data object → reader, left to right.
+#
+#   la-view add acme-shop.trig order-data-flow.yaml --outdir .cache/view-work
+#
+# Payments and Warehouse read and write the data through the functions assigned to them
+# (Take payment, Reserve stock). The four lines that need application-level access are added to
+# the model with `create: {derivedFrom: auto}`: each is marked prov:wasDerivedFrom the
+# Assignment and the function's access it was lifted from.
+
+view:
+  label: Order data flow             # a new name; or the name of an empty diagram with use_existing: true
+  folder: Data flows                 # optional: an arch:Folder by name or IRI
+  # viewpoint: am4vp:…               # optional: only when every box fits it
+
+nodes:                               # key: {label or element, x, y[, w, h, parent]}; whole pixels, absolute
+  web-shop:  {label: Web shop,  x: 40,  y: 160}
+  order:     {label: Order,     x: 240, y: 160}
+  payments:  {label: Payments,  x: 440, y: 60}
+  warehouse: {label: Warehouse, x: 440, y: 260}
+  payment:   {label: Payment,   x: 640, y: 60}
+  stock:     {label: Stock,     x: 640, y: 260}
+
+links:                               # one line = one relationship of the model
+  - {from: web-shop, to: order, type: WriteAccess}                       # exists; a straight line
+  - {from: payments, to: order, type: ReadAccess, bends: [[400, 87], [400, 175]],
+     create: {derivedFrom: auto}}
+  - {from: warehouse, to: order, type: ReadAccess, bends: [[400, 287], [400, 200]],
+     create: {derivedFrom: auto}}
+  - {from: payments, to: payment, type: WriteAccess, create: {derivedFrom: auto}}
+  - {from: warehouse, to: stock, type: WriteAccess, create: {derivedFrom: auto}}

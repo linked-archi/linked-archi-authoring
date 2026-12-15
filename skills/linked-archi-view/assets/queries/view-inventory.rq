@@ -1,0 +1,26 @@
+# Every view of a model: kind, viewpoint, boxes, lines and members (arch:inView).
+#
+# `la-view inventory MODEL` runs this. Here for la-gram's SPARQL tab or any other console.
+# A Diagram with 0 boxes is empty in the file, whatever a tool shows; a Matrix or a Catalog has
+# members and no boxes. The counts come from one subquery each: three OPTIONALs in one group
+# would multiply boxes × lines × members.
+
+PREFIX arch: <https://meta.linked.archi/core#>
+PREFIX av:   <https://meta.linked.archi/core-vis#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+
+SELECT ?label ?kind ?viewpoint
+       (COALESCE(?n, 0) AS ?nodes) (COALESCE(?l, 0) AS ?links) (COALESCE(?m, 0) AS ?members)
+       ?view
+WHERE {
+  ?view a arch:View .
+  OPTIONAL { ?view skos:prefLabel ?label }
+  OPTIONAL { ?view a ?kindClass . FILTER(?kindClass IN (arch:Diagram, arch:Catalog, arch:Matrix)) }
+  BIND(STRAFTER(STR(?kindClass), "#") AS ?kind)
+  OPTIONAL { ?view arch:viewConformsToViewpoint ?vp }
+  BIND(STRAFTER(STR(?vp), "#") AS ?viewpoint)
+  OPTIONAL { SELECT ?view (COUNT(?node) AS ?n) WHERE { ?node a av:ArchNode ; av:view ?view } GROUP BY ?view }
+  OPTIONAL { SELECT ?view (COUNT(?link) AS ?l) WHERE { ?link a av:Link ; av:view ?view } GROUP BY ?view }
+  OPTIONAL { SELECT ?view (COUNT(DISTINCT ?member) AS ?m) WHERE { ?member arch:inView ?view } GROUP BY ?view }
+}
+ORDER BY ?label ?view

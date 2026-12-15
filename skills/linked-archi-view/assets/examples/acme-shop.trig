@@ -1,0 +1,300 @@
+@prefix arch: <https://meta.linked.archi/core#>.
+@prefix arch-vis: <https://meta.linked.archi/core-vis#>.
+@prefix skos: <http://www.w3.org/2004/02/skos/core#>.
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>.
+@prefix dcterms: <http://purl.org/dc/terms/>.
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#>.
+@prefix vann: <http://purl.org/vocab/vann/>.
+@prefix schema: <https://schema.org/>.
+@prefix am4: <https://meta.linked.archi/archimate4/onto#>.
+@prefix am4mm: <https://meta.linked.archi/archimate4/metamodel#>.
+@prefix m: <https://example.org/acme/shop/>.
+@prefix me: <https://example.org/acme/shop/element/>.
+@prefix mr: <https://example.org/acme/shop/relationship/>.
+@prefix mv: <https://example.org/acme/shop/view/>.
+@prefix mf: <https://example.org/acme/shop/folder/>.
+@prefix mg: <https://example.org/acme/shop/graph/>.
+@prefix mvd1cc3698: <https://example.org/acme/shop/view/38a61bee-4bf7-5fa8-8571-5c78c6079a4d#>.
+
+mg:model {
+mf:36ae035f-7ffa-5546-97f6-a4af6d6d2597 a arch:Folder;
+    dcterms:isPartOf m:model;
+    schema:name "Data flows"@en.
+m:model a arch:Model;
+    vann:preferredNamespacePrefix "m";
+    vann:preferredNamespaceUri "https://example.org/acme/shop/";
+    skos:prefLabel "Acme online shop"@en;
+    arch:modelConformsToMetamodel am4mm:ArchiMate4.
+mv:8a284918-6959-516d-b708-1b54c59a5eb8 dcterms:isPartOf mf:36ae035f-7ffa-5546-97f6-a4af6d6d2597
+}
+mg:semantic {
+me:210984df-0ba5-5ed8-bb3e-b0b1f2aa2ddf a am4:ApplicationComponent;
+    skos:prefLabel "Payments"@en;
+    am4:assignedTo me:9383de95-7317-501b-ab20-79f236f89a69;
+    am4:qualifiedAssignment mr:f1db5b27-8bac-5749-b7e8-d26e6ae660f3;
+    am4:qualifiedRealization mr:b7c1c63c-08f7-53a6-ae9e-458eae883df2;
+    am4:realizes me:cc477444-a129-5be3-a05a-22135cdfd546;
+    arch:inModel m:model;
+    arch:inView mv:38a61bee-4bf7-5fa8-8571-5c78c6079a4d.
+me:27af303c-8183-5681-9db1-f5554a04a349 a am4:Service;
+    skos:prefLabel "Online ordering"@en;
+    am4:qualifiedServing mr:6ea4cbeb-552e-504b-ad7b-edb06bfec8d1;
+    am4:serves me:d8981656-377b-588f-8626-e7cf6e761bf9;
+    arch:inModel m:model;
+    arch:inView mv:38a61bee-4bf7-5fa8-8571-5c78c6079a4d.
+me:4d85ced3-7a3a-50fb-984d-9b528b59d1a5 a am4:BusinessActor;
+    skos:prefLabel "Customer"@en;
+    am4:assignedTo me:d8981656-377b-588f-8626-e7cf6e761bf9;
+    am4:qualifiedAssignment mr:b2560bde-601e-5f7b-9909-19916da4c50a;
+    arch:inModel m:model;
+    arch:inView mv:38a61bee-4bf7-5fa8-8571-5c78c6079a4d.
+me:82eda386-b849-5dca-90fd-b289a47a20bb a am4:ApplicationComponent;
+    skos:prefLabel "Web shop"@en;
+    am4:accesses me:bf8126e6-2522-57fd-8301-6aac841c7425;
+    am4:flowsTo me:210984df-0ba5-5ed8-bb3e-b0b1f2aa2ddf, me:cbf4dd54-401f-5348-aeca-03d815d44c0c;
+    am4:qualifiedAccess mr:8a8df5f4-f5d9-549d-972a-a7bfbb6ce4c4;
+    am4:qualifiedFlow mr:40227ba8-6db6-5aa7-ad45-7d5e42304681, mr:a3a158fb-cb42-5e88-ab49-087138d5d7dc;
+    am4:qualifiedRealization mr:b0100c80-b2fa-5f0e-8b82-21cb9f2bb093;
+    am4:realizes me:27af303c-8183-5681-9db1-f5554a04a349;
+    arch:inModel m:model;
+    arch:inView mv:38a61bee-4bf7-5fa8-8571-5c78c6079a4d.
+me:9383de95-7317-501b-ab20-79f236f89a69 a am4:Function;
+    skos:prefLabel "Take payment"@en;
+    am4:accesses me:a65088c9-2c73-5821-ab88-14496d39203e, me:bf8126e6-2522-57fd-8301-6aac841c7425;
+    am4:qualifiedAccess mr:c14ef735-76fb-56c8-b935-a12b7b0eda6f, mr:fae81fbb-a811-557c-85ce-1b1ef2e33e3f;
+    arch:inModel m:model.
+me:a65088c9-2c73-5821-ab88-14496d39203e a am4:DataObject;
+    skos:prefLabel "Payment"@en;
+    arch:inModel m:model.
+me:b49737ba-4602-572c-a25b-f9a8d13f2143 a am4:DataObject;
+    skos:prefLabel "Stock"@en;
+    arch:inModel m:model.
+me:bf8126e6-2522-57fd-8301-6aac841c7425 a am4:DataObject;
+    skos:prefLabel "Order"@en;
+    arch:inModel m:model.
+me:cbf4dd54-401f-5348-aeca-03d815d44c0c a am4:ApplicationComponent;
+    skos:prefLabel "Warehouse"@en;
+    am4:assignedTo me:eb8fe600-63b5-5c6c-84bd-bd434f5676bb;
+    am4:qualifiedAssignment mr:5a3597ae-2099-5784-86db-38bdef7db1d7;
+    arch:inModel m:model.
+me:cc477444-a129-5be3-a05a-22135cdfd546 a am4:Service;
+    skos:prefLabel "Card payment"@en;
+    am4:qualifiedServing mr:7d2105f2-09ba-5862-9980-b4ed58a75cd5;
+    am4:serves me:82eda386-b849-5dca-90fd-b289a47a20bb;
+    arch:inModel m:model;
+    arch:inView mv:38a61bee-4bf7-5fa8-8571-5c78c6079a4d.
+me:d8981656-377b-588f-8626-e7cf6e761bf9 a am4:Process;
+    skos:prefLabel "Place order"@en;
+    arch:inModel m:model;
+    arch:inView mv:38a61bee-4bf7-5fa8-8571-5c78c6079a4d.
+me:eb8fe600-63b5-5c6c-84bd-bd434f5676bb a am4:Function;
+    skos:prefLabel "Reserve stock"@en;
+    am4:accesses me:b49737ba-4602-572c-a25b-f9a8d13f2143, me:bf8126e6-2522-57fd-8301-6aac841c7425;
+    am4:qualifiedAccess mr:b8bfad3d-ad5f-5206-8ac5-466ed4083cfa, mr:c608f9c2-5aa5-56b6-b2e3-2094d90e45d6;
+    arch:inModel m:model.
+mr:40227ba8-6db6-5aa7-ad45-7d5e42304681 a am4:Flow;
+    rdf:reifies <<(me:82eda386-b849-5dca-90fd-b289a47a20bb am4:flowsTo me:210984df-0ba5-5ed8-bb3e-b0b1f2aa2ddf)>>;
+    arch:inModel m:model;
+    arch:source me:82eda386-b849-5dca-90fd-b289a47a20bb;
+    arch:target me:210984df-0ba5-5ed8-bb3e-b0b1f2aa2ddf.
+mr:5a3597ae-2099-5784-86db-38bdef7db1d7 a am4:Assignment;
+    rdf:reifies <<(me:cbf4dd54-401f-5348-aeca-03d815d44c0c am4:assignedTo me:eb8fe600-63b5-5c6c-84bd-bd434f5676bb)>>;
+    arch:inModel m:model;
+    arch:source me:cbf4dd54-401f-5348-aeca-03d815d44c0c;
+    arch:target me:eb8fe600-63b5-5c6c-84bd-bd434f5676bb.
+mr:6ea4cbeb-552e-504b-ad7b-edb06bfec8d1 a am4:Serving;
+    rdf:reifies <<(me:27af303c-8183-5681-9db1-f5554a04a349 am4:serves me:d8981656-377b-588f-8626-e7cf6e761bf9)>>;
+    arch:inModel m:model;
+    arch:inView mv:38a61bee-4bf7-5fa8-8571-5c78c6079a4d;
+    arch:source me:27af303c-8183-5681-9db1-f5554a04a349;
+    arch:target me:d8981656-377b-588f-8626-e7cf6e761bf9.
+mr:7d2105f2-09ba-5862-9980-b4ed58a75cd5 a am4:Serving;
+    rdf:reifies <<(me:cc477444-a129-5be3-a05a-22135cdfd546 am4:serves me:82eda386-b849-5dca-90fd-b289a47a20bb)>>;
+    arch:inModel m:model;
+    arch:inView mv:38a61bee-4bf7-5fa8-8571-5c78c6079a4d;
+    arch:source me:cc477444-a129-5be3-a05a-22135cdfd546;
+    arch:target me:82eda386-b849-5dca-90fd-b289a47a20bb.
+mr:8a8df5f4-f5d9-549d-972a-a7bfbb6ce4c4 a am4:WriteAccess;
+    rdf:reifies <<(me:82eda386-b849-5dca-90fd-b289a47a20bb am4:accesses me:bf8126e6-2522-57fd-8301-6aac841c7425)>>;
+    arch:inModel m:model;
+    arch:source me:82eda386-b849-5dca-90fd-b289a47a20bb;
+    arch:target me:bf8126e6-2522-57fd-8301-6aac841c7425.
+mr:a3a158fb-cb42-5e88-ab49-087138d5d7dc a am4:Flow;
+    rdf:reifies <<(me:82eda386-b849-5dca-90fd-b289a47a20bb am4:flowsTo me:cbf4dd54-401f-5348-aeca-03d815d44c0c)>>;
+    arch:inModel m:model;
+    arch:source me:82eda386-b849-5dca-90fd-b289a47a20bb;
+    arch:target me:cbf4dd54-401f-5348-aeca-03d815d44c0c.
+mr:b0100c80-b2fa-5f0e-8b82-21cb9f2bb093 a am4:Realization;
+    rdf:reifies <<(me:82eda386-b849-5dca-90fd-b289a47a20bb am4:realizes me:27af303c-8183-5681-9db1-f5554a04a349)>>;
+    arch:inModel m:model;
+    arch:inView mv:38a61bee-4bf7-5fa8-8571-5c78c6079a4d;
+    arch:source me:82eda386-b849-5dca-90fd-b289a47a20bb;
+    arch:target me:27af303c-8183-5681-9db1-f5554a04a349.
+mr:b2560bde-601e-5f7b-9909-19916da4c50a a am4:Assignment;
+    rdf:reifies <<(me:4d85ced3-7a3a-50fb-984d-9b528b59d1a5 am4:assignedTo me:d8981656-377b-588f-8626-e7cf6e761bf9)>>;
+    arch:inModel m:model;
+    arch:inView mv:38a61bee-4bf7-5fa8-8571-5c78c6079a4d;
+    arch:source me:4d85ced3-7a3a-50fb-984d-9b528b59d1a5;
+    arch:target me:d8981656-377b-588f-8626-e7cf6e761bf9.
+mr:b7c1c63c-08f7-53a6-ae9e-458eae883df2 a am4:Realization;
+    rdf:reifies <<(me:210984df-0ba5-5ed8-bb3e-b0b1f2aa2ddf am4:realizes me:cc477444-a129-5be3-a05a-22135cdfd546)>>;
+    arch:inModel m:model;
+    arch:inView mv:38a61bee-4bf7-5fa8-8571-5c78c6079a4d;
+    arch:source me:210984df-0ba5-5ed8-bb3e-b0b1f2aa2ddf;
+    arch:target me:cc477444-a129-5be3-a05a-22135cdfd546.
+mr:b8bfad3d-ad5f-5206-8ac5-466ed4083cfa a am4:ReadAccess;
+    rdf:reifies <<(me:eb8fe600-63b5-5c6c-84bd-bd434f5676bb am4:accesses me:bf8126e6-2522-57fd-8301-6aac841c7425)>>;
+    arch:inModel m:model;
+    arch:source me:eb8fe600-63b5-5c6c-84bd-bd434f5676bb;
+    arch:target me:bf8126e6-2522-57fd-8301-6aac841c7425.
+mr:c14ef735-76fb-56c8-b935-a12b7b0eda6f a am4:WriteAccess;
+    rdf:reifies <<(me:9383de95-7317-501b-ab20-79f236f89a69 am4:accesses me:a65088c9-2c73-5821-ab88-14496d39203e)>>;
+    arch:inModel m:model;
+    arch:source me:9383de95-7317-501b-ab20-79f236f89a69;
+    arch:target me:a65088c9-2c73-5821-ab88-14496d39203e.
+mr:c608f9c2-5aa5-56b6-b2e3-2094d90e45d6 a am4:WriteAccess;
+    rdf:reifies <<(me:eb8fe600-63b5-5c6c-84bd-bd434f5676bb am4:accesses me:b49737ba-4602-572c-a25b-f9a8d13f2143)>>;
+    arch:inModel m:model;
+    arch:source me:eb8fe600-63b5-5c6c-84bd-bd434f5676bb;
+    arch:target me:b49737ba-4602-572c-a25b-f9a8d13f2143.
+mr:f1db5b27-8bac-5749-b7e8-d26e6ae660f3 a am4:Assignment;
+    rdf:reifies <<(me:210984df-0ba5-5ed8-bb3e-b0b1f2aa2ddf am4:assignedTo me:9383de95-7317-501b-ab20-79f236f89a69)>>;
+    arch:inModel m:model;
+    arch:source me:210984df-0ba5-5ed8-bb3e-b0b1f2aa2ddf;
+    arch:target me:9383de95-7317-501b-ab20-79f236f89a69.
+mr:fae81fbb-a811-557c-85ce-1b1ef2e33e3f a am4:ReadAccess;
+    rdf:reifies <<(me:9383de95-7317-501b-ab20-79f236f89a69 am4:accesses me:bf8126e6-2522-57fd-8301-6aac841c7425)>>;
+    arch:inModel m:model;
+    arch:source me:9383de95-7317-501b-ab20-79f236f89a69;
+    arch:target me:bf8126e6-2522-57fd-8301-6aac841c7425.
+mv:38a61bee-4bf7-5fa8-8571-5c78c6079a4d a arch:Diagram, arch:View;
+    skos:prefLabel "Service realization"@en;
+    arch:inModel m:model.
+mv:8a284918-6959-516d-b708-1b54c59a5eb8 a arch:Diagram, arch:View;
+    skos:prefLabel "Payment data flow"@en;
+    arch:inModel m:model
+}
+mg:views {
+mvd1cc3698:link-62253a9c-b701-5ff4-a813-be2b88a38290 a arch-vis:Link;
+    arch-vis:archRelationship mr:7d2105f2-09ba-5862-9980-b4ed58a75cd5;
+    arch-vis:points mvd1cc3698:link-62253a9c-b701-5ff4-a813-be2b88a38290-points-0;
+    arch-vis:source mvd1cc3698:node-bf371442-3667-5591-9174-a59170d430a0;
+    arch-vis:target mvd1cc3698:node-3a47756e-80bb-5fe9-99da-9ac0d577129b;
+    arch-vis:view mv:38a61bee-4bf7-5fa8-8571-5c78c6079a4d.
+mvd1cc3698:link-62253a9c-b701-5ff4-a813-be2b88a38290-point-0 a arch-vis:Point;
+    arch-vis:point-x "440"^^xsd:double;
+    arch-vis:point-y "307"^^xsd:double.
+mvd1cc3698:link-62253a9c-b701-5ff4-a813-be2b88a38290-point-1 a arch-vis:Point;
+    arch-vis:point-x "360"^^xsd:double;
+    arch-vis:point-y "307"^^xsd:double.
+mvd1cc3698:link-62253a9c-b701-5ff4-a813-be2b88a38290-points-0 rdf:first mvd1cc3698:link-62253a9c-b701-5ff4-a813-be2b88a38290-point-0;
+    rdf:rest mvd1cc3698:link-62253a9c-b701-5ff4-a813-be2b88a38290-points-1.
+mvd1cc3698:link-62253a9c-b701-5ff4-a813-be2b88a38290-points-1 rdf:first mvd1cc3698:link-62253a9c-b701-5ff4-a813-be2b88a38290-point-1;
+    rdf:rest rdf:nil.
+mvd1cc3698:link-cc379661-c40c-5eba-8a75-112067e18ceb a arch-vis:Link;
+    arch-vis:archRelationship mr:6ea4cbeb-552e-504b-ad7b-edb06bfec8d1;
+    arch-vis:points mvd1cc3698:link-cc379661-c40c-5eba-8a75-112067e18ceb-points-0;
+    arch-vis:source mvd1cc3698:node-8bc3ee64-bf65-5f12-9ae5-3c066e99ed2e;
+    arch-vis:target mvd1cc3698:node-4246c506-5ff0-5f5f-b271-9627a3df7792;
+    arch-vis:view mv:38a61bee-4bf7-5fa8-8571-5c78c6079a4d.
+mvd1cc3698:link-cc379661-c40c-5eba-8a75-112067e18ceb-point-0 a arch-vis:Point;
+    arch-vis:point-x "300"^^xsd:double;
+    arch-vis:point-y "160"^^xsd:double.
+mvd1cc3698:link-cc379661-c40c-5eba-8a75-112067e18ceb-point-1 a arch-vis:Point;
+    arch-vis:point-x "300"^^xsd:double;
+    arch-vis:point-y "95"^^xsd:double.
+mvd1cc3698:link-cc379661-c40c-5eba-8a75-112067e18ceb-points-0 rdf:first mvd1cc3698:link-cc379661-c40c-5eba-8a75-112067e18ceb-point-0;
+    rdf:rest mvd1cc3698:link-cc379661-c40c-5eba-8a75-112067e18ceb-points-1.
+mvd1cc3698:link-cc379661-c40c-5eba-8a75-112067e18ceb-points-1 rdf:first mvd1cc3698:link-cc379661-c40c-5eba-8a75-112067e18ceb-point-1;
+    rdf:rest rdf:nil.
+mvd1cc3698:link-dfb5fe20-8f6c-52bc-917d-90c963bc6429 a arch-vis:Link;
+    arch-vis:archRelationship mr:b0100c80-b2fa-5f0e-8b82-21cb9f2bb093;
+    arch-vis:points mvd1cc3698:link-dfb5fe20-8f6c-52bc-917d-90c963bc6429-points-0;
+    arch-vis:source mvd1cc3698:node-3a47756e-80bb-5fe9-99da-9ac0d577129b;
+    arch-vis:target mvd1cc3698:node-8bc3ee64-bf65-5f12-9ae5-3c066e99ed2e;
+    arch-vis:view mv:38a61bee-4bf7-5fa8-8571-5c78c6079a4d.
+mvd1cc3698:link-dfb5fe20-8f6c-52bc-917d-90c963bc6429-point-0 a arch-vis:Point;
+    arch-vis:point-x "300"^^xsd:double;
+    arch-vis:point-y "280"^^xsd:double.
+mvd1cc3698:link-dfb5fe20-8f6c-52bc-917d-90c963bc6429-point-1 a arch-vis:Point;
+    arch-vis:point-x "300"^^xsd:double;
+    arch-vis:point-y "215"^^xsd:double.
+mvd1cc3698:link-dfb5fe20-8f6c-52bc-917d-90c963bc6429-points-0 rdf:first mvd1cc3698:link-dfb5fe20-8f6c-52bc-917d-90c963bc6429-point-0;
+    rdf:rest mvd1cc3698:link-dfb5fe20-8f6c-52bc-917d-90c963bc6429-points-1.
+mvd1cc3698:link-dfb5fe20-8f6c-52bc-917d-90c963bc6429-points-1 rdf:first mvd1cc3698:link-dfb5fe20-8f6c-52bc-917d-90c963bc6429-point-1;
+    rdf:rest rdf:nil.
+mvd1cc3698:link-e1c710be-085f-573a-9c16-3c229e0c9f39 a arch-vis:Link;
+    arch-vis:archRelationship mr:b2560bde-601e-5f7b-9909-19916da4c50a;
+    arch-vis:points mvd1cc3698:link-e1c710be-085f-573a-9c16-3c229e0c9f39-points-0;
+    arch-vis:source mvd1cc3698:node-4850c89f-c63e-57e0-b951-fdc2cbf4ff59;
+    arch-vis:target mvd1cc3698:node-4246c506-5ff0-5f5f-b271-9627a3df7792;
+    arch-vis:view mv:38a61bee-4bf7-5fa8-8571-5c78c6079a4d.
+mvd1cc3698:link-e1c710be-085f-573a-9c16-3c229e0c9f39-point-0 a arch-vis:Point;
+    arch-vis:point-x "160"^^xsd:double;
+    arch-vis:point-y "67"^^xsd:double.
+mvd1cc3698:link-e1c710be-085f-573a-9c16-3c229e0c9f39-point-1 a arch-vis:Point;
+    arch-vis:point-x "240"^^xsd:double;
+    arch-vis:point-y "67"^^xsd:double.
+mvd1cc3698:link-e1c710be-085f-573a-9c16-3c229e0c9f39-points-0 rdf:first mvd1cc3698:link-e1c710be-085f-573a-9c16-3c229e0c9f39-point-0;
+    rdf:rest mvd1cc3698:link-e1c710be-085f-573a-9c16-3c229e0c9f39-points-1.
+mvd1cc3698:link-e1c710be-085f-573a-9c16-3c229e0c9f39-points-1 rdf:first mvd1cc3698:link-e1c710be-085f-573a-9c16-3c229e0c9f39-point-1;
+    rdf:rest rdf:nil.
+mvd1cc3698:link-f2f90bca-fe99-5b76-b0aa-abd3f2efb737 a arch-vis:Link;
+    arch-vis:archRelationship mr:b7c1c63c-08f7-53a6-ae9e-458eae883df2;
+    arch-vis:points mvd1cc3698:link-f2f90bca-fe99-5b76-b0aa-abd3f2efb737-points-0;
+    arch-vis:source mvd1cc3698:node-be2cf5f7-d538-5aae-bfd4-afe98ed3391f;
+    arch-vis:target mvd1cc3698:node-bf371442-3667-5591-9174-a59170d430a0;
+    arch-vis:view mv:38a61bee-4bf7-5fa8-8571-5c78c6079a4d.
+mvd1cc3698:link-f2f90bca-fe99-5b76-b0aa-abd3f2efb737-point-0 a arch-vis:Point;
+    arch-vis:point-x "500"^^xsd:double;
+    arch-vis:point-y "400"^^xsd:double.
+mvd1cc3698:link-f2f90bca-fe99-5b76-b0aa-abd3f2efb737-point-1 a arch-vis:Point;
+    arch-vis:point-x "500"^^xsd:double;
+    arch-vis:point-y "335"^^xsd:double.
+mvd1cc3698:link-f2f90bca-fe99-5b76-b0aa-abd3f2efb737-points-0 rdf:first mvd1cc3698:link-f2f90bca-fe99-5b76-b0aa-abd3f2efb737-point-0;
+    rdf:rest mvd1cc3698:link-f2f90bca-fe99-5b76-b0aa-abd3f2efb737-points-1.
+mvd1cc3698:link-f2f90bca-fe99-5b76-b0aa-abd3f2efb737-points-1 rdf:first mvd1cc3698:link-f2f90bca-fe99-5b76-b0aa-abd3f2efb737-point-1;
+    rdf:rest rdf:nil.
+mvd1cc3698:node-3a47756e-80bb-5fe9-99da-9ac0d577129b a arch-vis:ArchNode;
+    arch-vis:archElement me:82eda386-b849-5dca-90fd-b289a47a20bb;
+    arch-vis:bounds-h "55"^^xsd:double;
+    arch-vis:bounds-w "120"^^xsd:double;
+    arch-vis:bounds-x "240"^^xsd:double;
+    arch-vis:bounds-y "280"^^xsd:double;
+    arch-vis:view mv:38a61bee-4bf7-5fa8-8571-5c78c6079a4d.
+mvd1cc3698:node-4246c506-5ff0-5f5f-b271-9627a3df7792 a arch-vis:ArchNode;
+    arch-vis:archElement me:d8981656-377b-588f-8626-e7cf6e761bf9;
+    arch-vis:bounds-h "55"^^xsd:double;
+    arch-vis:bounds-w "120"^^xsd:double;
+    arch-vis:bounds-x "240"^^xsd:double;
+    arch-vis:bounds-y "40"^^xsd:double;
+    arch-vis:view mv:38a61bee-4bf7-5fa8-8571-5c78c6079a4d.
+mvd1cc3698:node-4850c89f-c63e-57e0-b951-fdc2cbf4ff59 a arch-vis:ArchNode;
+    arch-vis:archElement me:4d85ced3-7a3a-50fb-984d-9b528b59d1a5;
+    arch-vis:bounds-h "55"^^xsd:double;
+    arch-vis:bounds-w "120"^^xsd:double;
+    arch-vis:bounds-x "40"^^xsd:double;
+    arch-vis:bounds-y "40"^^xsd:double;
+    arch-vis:view mv:38a61bee-4bf7-5fa8-8571-5c78c6079a4d.
+mvd1cc3698:node-8bc3ee64-bf65-5f12-9ae5-3c066e99ed2e a arch-vis:ArchNode;
+    arch-vis:archElement me:27af303c-8183-5681-9db1-f5554a04a349;
+    arch-vis:bounds-h "55"^^xsd:double;
+    arch-vis:bounds-w "120"^^xsd:double;
+    arch-vis:bounds-x "240"^^xsd:double;
+    arch-vis:bounds-y "160"^^xsd:double;
+    arch-vis:view mv:38a61bee-4bf7-5fa8-8571-5c78c6079a4d.
+mvd1cc3698:node-be2cf5f7-d538-5aae-bfd4-afe98ed3391f a arch-vis:ArchNode;
+    arch-vis:archElement me:210984df-0ba5-5ed8-bb3e-b0b1f2aa2ddf;
+    arch-vis:bounds-h "55"^^xsd:double;
+    arch-vis:bounds-w "120"^^xsd:double;
+    arch-vis:bounds-x "440"^^xsd:double;
+    arch-vis:bounds-y "400"^^xsd:double;
+    arch-vis:view mv:38a61bee-4bf7-5fa8-8571-5c78c6079a4d.
+mvd1cc3698:node-bf371442-3667-5591-9174-a59170d430a0 a arch-vis:ArchNode;
+    arch-vis:archElement me:cc477444-a129-5be3-a05a-22135cdfd546;
+    arch-vis:bounds-h "55"^^xsd:double;
+    arch-vis:bounds-w "120"^^xsd:double;
+    arch-vis:bounds-x "440"^^xsd:double;
+    arch-vis:bounds-y "280"^^xsd:double;
+    arch-vis:view mv:38a61bee-4bf7-5fa8-8571-5c78c6079a4d
+}

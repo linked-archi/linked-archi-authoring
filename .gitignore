@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+
+# Work folders of la-view runs (`--outdir .cache/view-work`) and other scratch output.
+.cache/
+out/
+
+# Distribution archives.
+dist/
+
+.DS_Store
+.idea/
+.vscode/
