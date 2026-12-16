@@ -47,8 +47,8 @@ tested queries.
 
 - "Add these applications to the model", "model what ADR-7 decides", "turn the meeting's
   decisions into model changes": `la-model add`, with the source named.
-- "Is there an element for X already?", "What does the model hold?":
-  `la-model inventory MODEL --find X`.
+- "Is there an element for X already?", "What could X mean in the model?":
+  `la-model resolve MODEL X`. "What does the model hold?": `la-model inventory MODEL`.
 - "Start a model for X": `la-model new`.
 
 Not for: changing or removing what the model holds (renaming, retyping, merging two elements,
@@ -60,8 +60,9 @@ making folders, and deciding what a type means.
 
 | Command | Does |
 |---|---|
+| `la-model resolve MODEL [NAME …] [--type T] [--from FILE] [--json]` | for each name, the elements it could be, best first, with their type, folder, relationships and views, and a status: `one`, `several`, `close` or `none`. Names from the command line, or from a file: a list, a la-model spec or a la-view spec. It only reads |
 | `la-model inventory MODEL [--find TEXT]` | the elements (name, type, IRI), relationships (type, from, to) and folders; with `--find`, the elements whose name has every word of TEXT or is close to it, and their relationships |
-| `la-model add MODEL SPEC --outdir DIR [--write \| --out F] [--agent IRI]` | find what each entry means, refuse duplicates, write, verify, check, record the edit. A dry run unless `--write` or `--out` |
+| `la-model add MODEL SPEC --outdir DIR [--write \| --out F] [--agent IRI] [--json]` | find what each entry means, refuse duplicates, write, verify, check, record the edit. A dry run unless `--write` or `--out`. The report is saved as text and as JSON; `--json` prints the JSON |
 | `la-model new FILE --name NAME --outdir DIR [--namespace NS] [--prefix P] [--metamodel MM …] [--agent IRI]` | start a model file as la-gram starts one; never over a file that exists |
 | `la-model doctor` | what the command runs with |
 
@@ -75,19 +76,23 @@ and delete it when done.
 List what it introduces: each element with its type and a definition in a sentence, and each
 relationship between them or to what the model has. Keep to what the source says: what it only
 implies is a question for the user, not an entry. Note where it is said: a decision record's
-IRI, a document's, a recording's with the time (`…#t=754,812`).
+IRI; the lines of a document, or the sentence to quote from it; the part of a recording, from
+and to the second. The spec names that part, and the report shows it
+([spec-format.md](references/spec-format.md), *source*).
 
 ### 2. Look before adding
 
 ```bash
-python3 <skill>/scripts/la-model inventory MODEL.trig --find "order events"
+python3 <skill>/scripts/la-model resolve MODEL.trig "Order events" "Web shop" --type ApplicationComponent
 ```
 
-Do it for every name: the model may have the element under that name, a close one, or as
-another type. Refer to what is there by its name in `from:` and `to:`, instead of adding it
-again. A name the model has for another type is a question: the same thing modelled otherwise,
-or another thing? Ask. `la-model inventory MODEL.trig` shows the types the model uses and its
-folders.
+Do it for every name, before the spec is written, or on the spec with `--from SPEC`: the model
+may have the element under that name, under another name of it (`skos:altLabel`), under a close
+one, or as another type. Refer to what is there by its name in `from:` and `to:`, instead of
+adding it again. `several` means the name needs the element's IRI; `close` and a name the model
+has for another type are questions: the same thing, modelled or named otherwise, or another
+thing? Ask. `resolve` decides nothing. `la-model inventory MODEL.trig` shows the types the model
+uses and its folders.
 
 ### 3. Write the spec
 
@@ -103,7 +108,10 @@ type is the metamodel's name for it (`ApplicationComponent`), with a prefix
 python3 <skill>/scripts/la-model add MODEL.trig .cache/model-work/spec.yaml --outdir .cache/model-work
 ```
 
-Read the report. Fix every **problem** in the spec: nothing is written while one remains.
+Read the report. Fix every **problem** in the spec: nothing is written while one remains. Each
+problem and warning starts with the entries it is about (`element 2`, `relationship 1`), what
+`la-gram-git check` finds too; `add-model-report.json` in the work directory lists them with
+their `entries`, for a program to read (`--json` prints it).
 
 - **A duplicate:** the model has an element of that type and name, or a relationship of that
   type between the same two elements. Refer to it by name instead. Set `duplicate: true` only
@@ -183,7 +191,7 @@ Added <n> elements and <m> relationships to <model file>, from <source>.
 ## Quality checks
 
 - [ ] Every entry comes from the source named in the spec; an entry without one was asked about
-- [ ] `inventory --find` was run for every name; what the model has is referred to, not added again
+- [ ] `resolve` was run for every name; what the model has is referred to, not added again
 - [ ] `duplicate: true` only where the source means another one, and the user was told so
 - [ ] Every type is of a metamodel the model conforms to; the model's metamodels were not changed
 - [ ] Report: `unexpected removals 0; unexpected additions 0; missing 0`

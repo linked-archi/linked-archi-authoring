@@ -19,11 +19,15 @@ import pyoxigraph as ox
 import linked_archi_model
 import linked_archi_view
 from linked_archi_model import lagramgit, provenance
+from linked_archi_model import cli
 from linked_archi_model.add import add_content
-from linked_archi_model.elements import Contents, ElementTypes, resolve
+from linked_archi_model.elements import ElementTypes, resolve
+from linked_archi_model.findings import Concepts
 from linked_archi_model.inventory import inventory
+from linked_archi_model.names import Contents
 from linked_archi_model.new import new_model
-from linked_archi_model.rdf import AM4, ARCH, DCT, PROV, RDF, RDFS, SCHEMA, SKOS, VANN, ModelFile, nn
+from linked_archi_model.rdf import AM4, ARCH, DCT, PROV, RDF, RDFS, SCHEMA, SKOS, VANN, ModelError, ModelFile, nn
+from linked_archi_model.sources import Document, selection
 from linked_archi_view import provenance as view_provenance
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -36,8 +40,21 @@ UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 AM3 = "https://meta.linked.archi/archimate3/onto#"
 DRAFTER = "https://example.org/acme/agents/model-drafter"
 ADR = "https://example.org/acme/decisions/ADR-7"
+NOTES = "https://example.org/acme/notes/2026-12-09-order-review.md"
+TRANSCRIPT = "https://example.org/acme/recordings/2026-12-09-order-review.txt"
+RECORDING = "https://example.org/acme/recordings/2026-12-09-order-review.mp4"
+# The notes of a review, with what a quote meets in Markdown: a line ending inside it, emphasis, and a
+# sentence said twice.
+NOTES_TEXT = ["# Review of the order flow, 2026-12-09",
+              "",
+              "- The web shop keeps its own copy of each order.",
+              "- We decided to publish **order changes** as events,",
+              "  once for each change.",
+              "- Payments reads the order events.",
+              "- The web shop keeps its own copy of each order."]
 # The modules both skills run, each skill with its own copy: the same file in both.
-SHARED = ("bootstrap.py", "rdf.py", "forms.py", "writer.py", "lagramgit.py", "provenance.py")
+SHARED = ("bootstrap.py", "rdf.py", "forms.py", "writer.py", "lagramgit.py", "provenance.py", "names.py", "sources.py",
+          "findings.py", "elements.py")
 
 ORDER_EVENTS = {
     "source": ADR,
@@ -143,9 +160,10 @@ class SharedRuntime(unittest.TestCase):
         for name in SHARED:
             self.assertTrue(filecmp.cmp(os.path.join(view, name), os.path.join(model, name), shallow=False),
                             f"{name} differs between the skills: make the change in both")
-        self.assertTrue(filecmp.cmp(os.path.join(VIEW_SKILL, "assets", "relationship-forms.json"),
-                                    os.path.join(MODEL_SKILL, "assets", "relationship-forms.json"), shallow=False),
-                        "relationship-forms.json differs between the skills: run make forms")
+        for table in ("relationship-forms.json", "element-types.json"):
+            self.assertTrue(filecmp.cmp(os.path.join(VIEW_SKILL, "assets", table),
+                                        os.path.join(MODEL_SKILL, "assets", table), shallow=False),
+                            f"{table} differs between the skills: run make forms")
 
     def test_each_skill_names_itself(self):
         self.assertEqual((linked_archi_view.SKILL, linked_archi_view.COMMAND), ("linked-archi-view", "la-view"))
@@ -160,7 +178,17 @@ class SharedRuntime(unittest.TestCase):
 class ElementTypeTable(unittest.TestCase):
     def test_lists_the_element_types_of_the_bundled_metamodels(self):
         table = ElementTypes()
-        self.assertEqual(table.types[AM4 + "ApplicationComponent"], {"label": "Application Component"})
+        am4 = "https://meta.linked.archi/archimate4/metamodel#ArchiMate4"
+        # With its band in ArchiMate 4's diagrams, counted from the top: Application Domain is the fourth.
+        self.assertEqual(table.types[AM4 + "ApplicationComponent"], {"label": "Application Component",
+                                                                     "bands": {am4: 3}})
+        self.assertEqual([name for _, name in table.metamodels[am4]["bands"]],
+                         ["Motivation Domain", "Strategy Domain", "Business Domain", "Application Domain",
+                          "Technology Domain", "Implementation and Migration Domain"])
+        # Behaviour is of no one domain in ArchiMate 4, nor a grouping; the metamodels without bands give none.
+        self.assertNotIn("bands", table.types[AM4 + "Process"])
+        self.assertNotIn("bands", table.types[AM4 + "Grouping"])
+        self.assertNotIn("bands", table.metamodels["https://meta.linked.archi/basic/metamodel#Basic"])
         self.assertIn(ARCH + "Stakeholder", table.types)
         self.assertNotIn(AM4 + "ActiveStructureElement", table.types)  # abstract
         self.assertNotIn(AM4 + "Serving", table.types)  # a relationship
@@ -351,7 +379,8 @@ class AddContent(Work):
                                                f"prov:wasDerivedFrom ?s }}")}
         self.assertEqual(sources, {recording, self.element("Online ordering", store)})
         code, out = self.run_add(self.spec({"elements": [{"name": "X", "type": "Node", "source": "Nothing so named"}]}))
-        self.assertIn("source: 'Nothing so named' is no IRI, and no concept of the model is named so", self.problems(out))
+        self.assertIn("source: 'Nothing so named' is no IRI, no document of sources:, and no concept of the model is "
+                      "named so", self.problems(out))
 
     def test_files_an_element_in_a_folder_of_the_model(self):
         spec = {"source": ADR, "elements": [{"name": "Order events", "type": "ApplicationComponent",
@@ -371,7 +400,7 @@ class AddContent(Work):
         code, out = self.run_add(self.spec({"elements": [{"name": "X", "type": "Node", "colour": "red"}],
                                             "element": []}))
         problems = self.problems(out)
-        self.assertIn("unknown key 'element': a spec has elements, lang, relationships, source", problems)
+        self.assertIn("unknown key 'element': a spec has elements, lang, relationships, source, sources", problems)
         self.assertIn("element 1: unknown key 'colour'", problems)
         code, out = self.run_add(self.spec({}))
         self.assertIn("the spec adds nothing", self.problems(out))
@@ -381,6 +410,104 @@ class AddContent(Work):
         self.assertEqual(code, 0, out)
         self.assertIn("elements to add: 2  relationships to add: 3", out)
         self.assertNotIn("without a source", out)
+
+
+class Sources(Work):
+    """What a change comes from: a document, a part of it, a recording's time, by RFC 5147 and Media Fragments."""
+
+    def write(self, name, lines, ending="\n", bom=False):
+        with open(os.path.join(self.dir, name), "w", encoding="utf-8-sig" if bom else "utf-8", newline="") as f:
+            f.write(ending.join(lines) + ending)
+        return name
+
+    def setUp(self):
+        super().setUp()
+        # Windows line endings and a byte order mark, which RFC 5147 does not count.
+        self.notes = {"iri": NOTES, "file": self.write("notes.md", NOTES_TEXT, "\r\n", bom=True)}
+        self.transcript = {"iri": TRANSCRIPT, "file": self.write("transcript.txt", [
+            "00:12:34 Ana: Atlas will be retired by the end of next year.",
+            "00:13:01 Ben: Then the order events move to the new broker."])}
+
+    def part(self, **ref):
+        return selection(ref, self.dir, {"notes": Document(NOTES, os.path.join(self.dir, "notes.md"))})
+
+    def refused(self, **ref):
+        with self.assertRaises(ModelError) as e:
+            self.part(**ref)
+        return str(e.exception)
+
+    def test_names_lines_and_characters_as_rfc_5147_counts_them(self):
+        self.assertEqual(self.part(document="notes", lines=[3, 4]), NOTES + "#line=2,4")
+        self.assertEqual(self.part(document="notes", lines=7), NOTES + "#line=6,7")
+        self.assertEqual(self.part(**self.transcript, chars=[9, 12]), TRANSCRIPT + "#char=9,12")
+        with open(os.path.join(self.dir, "transcript.txt"), encoding="utf-8") as f:
+            self.assertEqual(f.read()[9:12], "Ana")
+        self.assertIn("notes.md has 7 lines", self.refused(document="notes", lines=[7, 8]))
+        self.assertIn("transcript.txt has 121 characters", self.refused(**self.transcript, chars=[100, 200]))
+        self.assertIn("RFC 7763 defines line= alone", self.refused(document="notes", chars=[0, 10]))
+        self.assertIn("lines count from 1", self.refused(document="notes", lines=[0, 2]))
+
+    def test_names_a_quote_by_the_lines_it_is_on(self):
+        # Across a line ending, and without the emphasis of the Markdown.
+        self.assertEqual(self.part(document="notes", quote="We decided to publish order changes as events, "
+                                                           "once for each change."), NOTES + "#line=3,5")
+        # Said twice: the lines tell which.
+        twice = "the web shop keeps its own copy of each order"
+        self.assertIn("the quote is in notes.md 2 times (line 3, line 7): give lines too, or quote more",
+                      self.refused(document="notes", quote=twice))
+        self.assertEqual(self.part(document="notes", quote=twice, lines=[6, 7]), NOTES + "#line=6,7")
+        self.assertIn("the quote is not in notes.md; the closest line is 6: '- Payments reads the order events.'",
+                      self.refused(document="notes", quote="Payments writes the order events"))
+        self.assertIn("a quote is found in the document's file", self.refused(iri=NOTES, quote="Atlas"))
+
+    def test_names_the_time_of_a_recording_as_media_fragments_does(self):
+        self.assertEqual(self.part(iri=RECORDING, time=[754, 781.5]), RECORDING + "#t=754,781.5")
+        self.assertEqual(self.part(iri=RECORDING, time=["12:34", "00:13:01"]), RECORDING + "#t=754,781")
+        self.assertEqual(self.part(iri=RECORDING, time="1:02:03"), RECORDING + "#t=3723")  # from then on
+        self.assertIn("minutes and seconds go up to 59", self.refused(iri=RECORDING, time=["12:75", "13:00"]))
+        self.assertIn("the end after the start", self.refused(iri=RECORDING, time=[781, 754]))
+
+    def test_refuses_what_a_source_cannot_be(self):
+        self.assertIn("has a fragment already", self.refused(iri=RECORDING + "#t=1,2", time=[3, 4]))
+        self.assertIn("one of lines, chars, quote, time, not lines and chars",
+                      self.refused(document="notes", lines=1, chars=[0, 1]))
+        self.assertIn("give document, or iri and file, not both", self.refused(document="notes", iri=NOTES))
+        self.assertIn("document 'minutes' is not one of sources: (notes)", self.refused(document="minutes"))
+        self.assertIn("unknown key 'page'", self.refused(iri=NOTES, page=3))
+        self.assertIn("file gone.md is not there", self.refused(iri=NOTES, file="gone.md", lines=1))
+
+    def test_writes_each_entry_s_sources_and_lists_them(self):
+        spec = {"sources": {"review": self.notes},
+                "source": {"document": "review", "quote": "We decided to publish order changes as events,"},
+                "elements": [{"name": "Order events", "type": "ApplicationComponent"},
+                             {"name": "Publish order changes", "type": "Function",
+                              "source": [{"document": "review", "lines": [4, 5]}, "review", ADR]}]}
+        code, out = self.run_add(self.spec(spec), write=True)
+        self.assertEqual(code, 0, out)
+        store = read(self.model)
+
+        def derived(label):
+            return {r["s"] for r in rows(store, f"SELECT ?s WHERE {{ <{self.element(label, store)}> "
+                                                f"prov:wasDerivedFrom ?s }}")}
+        self.assertEqual(derived("Order events"), {NOTES + "#line=3,4"})
+        self.assertEqual(derived("Publish order changes"), {NOTES + "#line=3,5", NOTES, ADR})
+        self.assertRegex(out, r"\+ Application Component 'Order events' \S+; from 1\n")
+        self.assertRegex(out, r"\+ Function 'Publish order changes' \S+; from 2, 3, 4\n")
+        self.assertIn(f"derived from (prov:wasDerivedFrom):\n  1. <{NOTES}#line=3,4>\n  2. <{NOTES}#line=3,5>\n"
+                      f"  3. <{NOTES}>\n  4. <{ADR}>\n", out)
+        # One source for everything: listed once.
+        code, out = self.run_add(self.spec({"source": ADR, "elements": [{"name": "Atlas", "type": "Node"}]}))
+        self.assertIn(f"derived from (prov:wasDerivedFrom), for everything added:\n  <{ADR}>\n", out)
+
+    def test_says_once_what_is_wrong_with_the_change_s_source(self):
+        spec = {"sources": {"review": {"iri": NOTES, "file": "minutes.md"}}, "source": {"document": "review"},
+                "elements": [{"name": "Atlas", "type": "Node"}, {"name": "Broker", "type": "Node"}]}
+        code, out = self.run_add(self.spec(spec))
+        self.assertEqual(code, 1, out)
+        problems = self.problems(out)
+        self.assertIn("  - sources: review: file minutes.md is not there", problems)
+        self.assertEqual(problems.count("document 'review' is not one of sources:"), 1, problems)
+        self.assertIn("  - source: document 'review' is not one of sources: (the spec has none)", problems)
 
 
 class NewModel(Work):
@@ -459,6 +586,159 @@ class Inventory(Work):
         self.assertIn("nothing named like 'zeppelin'", out)
 
 
+class Resolve(Work):
+    def run_resolve(self, names=(), type_=None, path=None, as_json=False, limit=5):
+        from linked_archi_model.resolve import run
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = run(ModelFile(self.model), names, type_, path, as_json=as_json, limit=limit)
+        return code, out.getvalue()
+
+    def looked_up(self, *names, type_=None, path=None):
+        code, out = self.run_resolve(names, type_, path, as_json=True)
+        self.assertEqual(code, 0, out)
+        return {r["name"]: r for r in json.loads(out)["names"]}
+
+    def test_says_what_each_name_could_mean(self):
+        found = self.looked_up("web-shop", "Ordr", "Order service")
+        self.assertEqual(found["web-shop"]["status"], "one")
+        best = found["web-shop"]["matches"][0]
+        self.assertEqual((best["name"], best["match"], best["type"]), ("Web shop", "name", "Application Component"))
+        # What tells it apart from another of the name: its relationships and the views it is drawn in.
+        self.assertEqual(best["relationships"]["count"], 5)
+        self.assertIn({"type": "WriteAccess", "direction": "out", "other": "Order",
+                       "other_iri": self.element("Order")}, best["relationships"]["listed"])
+        self.assertEqual(best["views"], ["Service realization"])
+        self.assertEqual(found["Ordr"]["status"], "close")
+        self.assertEqual([(m["name"], m["match"]) for m in found["Ordr"]["matches"]][0], ("Order", "close"))
+        self.assertEqual((found["Order service"]["status"], found["Order service"]["matches"]), ("none", []))
+
+    def test_puts_an_element_of_another_type_after_those_of_the_type(self):
+        found = self.looked_up("Payment", type_="ApplicationComponent")["Payment"]
+        # The Data Object of that very name comes after the close name of the type asked for.
+        self.assertEqual([(m["name"], m["match"], m["type_agrees"]) for m in found["matches"][:2]],
+                         [("Payments", "close", True), ("Payment", "name", False)])
+        self.assertEqual(found["status"], "close")
+        self.assertEqual(found["type_iri"], AM4 + "ApplicationComponent")
+
+    def test_finds_an_element_by_another_name_and_two_of_one_name(self):
+        shop, other = self.element("Web shop"), NS + "element/another-order"
+        self.extend_model([(shop, SKOS + "altLabel", ox.Literal("Storefront", language="en")),
+                           (other, RDF + "type", AM4 + "BusinessObject"),
+                           (other, SKOS + "prefLabel", ox.Literal("Order", language="en")),
+                           (other, ARCH + "inModel", NS + "model")])
+        found = self.looked_up("storefront", "Order")
+        self.assertEqual(found["storefront"]["status"], "one")
+        self.assertEqual(found["storefront"]["matches"][0]["match"], "other name")
+        self.assertEqual(found["storefront"]["matches"][0]["other_names"], ["Storefront"])
+        self.assertEqual(found["Order"]["status"], "several")
+        self.assertEqual({m["type"] for m in found["Order"]["matches"][:2]}, {"Data Object", "Business Object"})
+        # A type tells them apart.
+        self.assertEqual(self.looked_up("Order", type_="DataObject")["Order"]["status"], "one")
+
+    def test_reads_the_names_of_a_spec(self):
+        found = self.looked_up(path=SPEC)
+        # Its elements, then the ends of its relationships that it does not add itself.
+        self.assertEqual(list(found), ["Order events", "Publish order changes", "Order", "Web shop"])
+        self.assertEqual(found["Order events"]["from"], ["element 1"])
+        self.assertEqual(found["Order"]["from"], ["relationship 2 to"])
+        self.assertEqual((found["Order"]["status"], found["Web shop"]["status"]), ("one", "one"))
+        self.assertNotEqual(found["Order events"]["status"], "one")
+        view_spec = os.path.join(VIEW_SKILL, "assets", "examples", "order-data-flow.yaml")
+        boxes = self.looked_up(path=view_spec)
+        self.assertTrue(all(r["status"] == "one" for r in boxes.values()), boxes)
+        self.assertTrue(all(r["from"][0].startswith("box ") for r in boxes.values()))
+
+    def test_refuses_a_type_it_cannot_take(self):
+        code, out = self.run_resolve(["Shop"], type_="Gadget")
+        self.assertEqual(code, 1, out)
+        self.assertIn("problems:\n  - 'Shop': no element type 'Gadget'", out)
+        code, out = self.run_resolve(["Shop"], type_="Gadget", as_json=True)
+        self.assertEqual(code, 1)
+        self.assertIn("no element type 'Gadget'", json.loads(out)["names"][0]["problem"])
+
+    def test_counts_what_it_does_not_show(self):
+        code, out = self.run_resolve(["Payments"], limit=1)
+        self.assertEqual(code, 0, out)
+        self.assertIn("  1. Payments [Application Component]", out)
+        self.assertIn("  … and 3 more (--limit)", out)
+
+
+class Findings(Work):
+    """Each problem and warning with the entries of the spec it is about, and the report as JSON."""
+
+    def report_json(self):
+        with open(os.path.join(self.outdir, "add-model-report.json"), encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_names_the_entry_of_each_problem(self):
+        spec = {"source": ADR, "elements": [{"name": "Order events", "type": "ApplicationComponent"},
+                                            {"name": "Sorter", "type": "Gizmo"}],
+                "relationships": [{"type": "Flow", "from": "Web shp", "to": "Order events"}]}
+        code, out = self.run_add(self.spec(spec))
+        self.assertEqual(code, 1, out)
+        report = self.report_json()
+        self.assertEqual((report["outcome"], report["exit"]), ("refused", 1))
+        about = {tuple(p["entries"]): p["message"] for p in report["problems"]}
+        self.assertIn("no element type 'Gizmo'", about[("element 2",)])
+        self.assertIn("from: no element named 'Web shp'; did you mean 'Web shop'?", about[("relationship 1",)])
+        self.assertEqual({p["by"] for p in report["problems"]}, {"la-model add"})
+
+    def test_reports_what_it_adds_as_json(self):
+        code, out = self.run_add(self.spec(ORDER_EVENTS), as_json=True)
+        self.assertEqual(code, 0, out)
+        report = json.loads(out)  # nothing else is printed
+        self.assertEqual(report, self.report_json())
+        self.assertEqual((report["command"], report["version"], report["outcome"], report["written_to"]),
+                         ("la-model add", linked_archi_model.__version__, "dry_run", None))
+        self.assertEqual([(e["entry"], e["name"], e["type"], e["type_iri"]) for e in report["elements"]],
+                         [("element 1", "Order events", "Application Component", AM4 + "ApplicationComponent"),
+                          ("element 2", "Publish order changes", "Function", AM4 + "Function")])
+        reads = report["relationships"][1]
+        self.assertEqual((reads["entry"], reads["type"], reads["from_name"], reads["to_name"], reads["sources"]),
+                         ("relationship 2", "ReadAccess", "Publish order changes", "Order", [ADR]))
+        self.assertEqual((reads["from"], reads["to"]), (report["elements"][1]["iri"], self.element("Order")))
+        self.assertTrue(report["checked_file"].endswith("acme-shop.new.trig"))
+        self.assertEqual([w["entries"] for w in report["warnings"]], [[]])  # written without fix: the whole change
+        code, out = self.run_add(self.spec(ORDER_EVENTS), write=True, as_json=True)
+        self.assertEqual((json.loads(out)["outcome"], json.loads(out)["written_to"]), ("written", self.model))
+
+    def test_prints_json_also_when_it_cannot_run(self):
+        missing = os.path.join(self.dir, "missing.trig")
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+            code = cli.main(["add", missing, self.spec(ORDER_EVENTS), "--outdir", self.outdir, "--json"])
+        self.assertEqual(code, 2)
+        report = json.loads(out.getvalue())
+        self.assertEqual((report["command"], report["exit"]), ("la-model add", 2))
+        self.assertIn("missing.trig", report["error"])
+
+    def test_names_the_entry_each_line_of_la_gram_git_is_about(self):
+        # Lines as la-gram-git check prints them: a concept by its IRI when it has no name, else by its name.
+        events, composed, assigned = NS + "element/new-events", NS + "relationship/new-1", NS + "relationship/new-2"
+        concepts = Concepts(Contents(ModelFile(self.model)))
+        concepts.add("element 1", iris=[events], names=["Order events"], type_label="Application Component")
+        concepts.add("relationship 1", iris=[composed], ends=[self.element("Order"), self.element("Web shop")],
+                     predicate=AM4 + "composedOf", type_=AM4 + "Composition")
+        concepts.add("relationship 2", iris=[assigned], ends=[self.element("Payment"), events],
+                     predicate=AM4 + "assignedTo", type_=AM4 + "Assignment")
+        shapes = "https://meta.linked.archi/archimate4/shapes#"
+        cases = {
+            f"{assigned} (Assignment) · Assignment relationship has an invalid source/target combination per the "
+            f"ArchiMate 4.0 specification. ({shapes}AssignmentShape)": ["relationship 2"],
+            # On an element the change does not add: the relationship it adds to it that the message names.
+            "Payment (Data Object) · Assigned To: DataObject cannot have assignment to anything — the ArchiMate 4.0 "
+            f"relationship tables permit none. ({shapes}DataObjectUnqualifiedShape)": ["relationship 2"],
+            "Order (Data Object) · Composed Of: DataObject cannot have composition to {$value} — permitted targets: "
+            f"DataObject, Grouping, or a junction. ({shapes}DataObjectUnqualifiedShape)": ["relationship 1"],
+            "warning: Order events (Application Component) · Application component Order events has no business "
+            "actor or role associated with it as its owner. (https://meta.linked.archi/archimate4/principle-shapes"
+            "#ApplicationComponentOwnershipShape)": ["element 1"],
+            "Customer (Business Actor) · a finding on what the change does not touch": [],
+            "3 IRIs outside the layout": [],
+        }
+        for line, entries in cases.items():
+            self.assertEqual(concepts.entries_of(line), entries, line)
+
+
 @unittest.skipUnless(la_gram_git_installed(), "la-gram-git is not installed and $LA_GRAM_GIT is not set")
 class WithLaGramGit(Work):
     def test_added_content_passes_la_gram_git_check(self):
@@ -480,11 +760,32 @@ class WithLaGramGit(Work):
         self.assertEqual(code, 0, out)
         self.assertIn("la-gram-git check: passed", out)
 
+    def test_a_part_of_a_document_as_a_source_comes_through_la_gram_git_fix(self):
+        with open(os.path.join(self.dir, "notes.md"), "w", encoding="utf-8") as f:
+            f.write("\n".join(NOTES_TEXT) + "\n")
+        spec = {"sources": {"review": {"iri": NOTES, "file": "notes.md"}},
+                "elements": [{"name": "Order events", "type": "ApplicationComponent",
+                              "source": [{"document": "review", "quote": "publish order changes as events"},
+                                         {"iri": RECORDING, "time": ["12:34", "13:01.5"]}]}]}
+        code, out = self.run_add(self.spec(spec), write=True, fix=True)
+        self.assertEqual(code, 0, out)
+        self.assertIn("la-gram-git check: passed", out)
+        store = read(self.model)
+        self.assertEqual({r["s"] for r in rows(store, f"SELECT ?s WHERE {{ <{self.element('Order events', store)}> "
+                                                      f"prov:wasDerivedFrom ?s }}")},
+                         {NOTES + "#line=3,4", RECORDING + "#t=754,781.5"})
+
     def test_refuses_a_relationship_the_metamodel_does_not_allow(self):
-        spec = {"source": ADR, "relationships": [{"type": "Composition", "from": "Order", "to": "Web shop"}]}
+        spec = {"source": ADR, "relationships": [{"type": "Serving", "from": "Card payment", "to": "Customer"},
+                                                 {"type": "Composition", "from": "Order", "to": "Web shop"}]}
         code, out = self.run_add(self.spec(spec), fix=True)
         self.assertEqual(code, 1, out)
         self.assertIn("la-gram-git check fails on what the change adds:", self.problems(out))
+        # Each line it fails on is named with the entry that added it.
+        with open(os.path.join(self.outdir, "add-model-report.json"), encoding="utf-8") as f:
+            failed = [p for p in json.load(f)["problems"] if p["by"] == "la-gram-git check"]
+        self.assertTrue(failed)
+        self.assertEqual([p["entries"] for p in failed], [["relationship 2"]] * len(failed), failed)
 
 
 if __name__ == "__main__":

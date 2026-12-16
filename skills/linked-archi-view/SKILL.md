@@ -1,6 +1,6 @@
 ---
 name: linked-archi-view
-description: Add a diagram (view) to a Linked.Archi model file as la-gram writes it - boxes, nesting and lines with orthogonal routes, from a short YAML spec - with a PNG preview and checks before anything is written. Also adds the relationships a view needs (application-level access lifted from the functions assigned to an application, marked prov:wasDerivedFrom), fills an empty diagram, draws any view to PNG, lists a model's views, checks a model's integrity, and repairs rdf:reifies left behind by a namespace change. Use for "draw these elements as a view", "add a diagram to the model", "show me view X", "which views are empty", "check the model file".
+description: Add a diagram (view) to a Linked.Archi model file as la-gram writes it - boxes, nesting and lines with orthogonal routes, from a short YAML spec, the boxes placed by hand or in rows by the metamodel's layers - with a PNG preview and checks before anything is written. Also adds the relationships a view needs (application-level access lifted from the functions assigned to an application, marked prov:wasDerivedFrom), fills an empty diagram, draws any view to PNG, lists a model's views, checks a model's integrity, and repairs rdf:reifies left behind by a namespace change. Use for "draw these elements as a view", "add a diagram to the model", "show me view X", "which views are empty", "check the model file".
 license: Apache-2.0
 compatibility: Needs Python 3.10 or newer with pyoxigraph 0.5 (RDF 1.2), PyYAML for YAML specs, and la-gram-git from npm (Node.js 20 or newer) to write a file in la-gram's form. Chrome or Chromium gives PNG previews, SVG otherwise. Reads and writes .trig and .ttl model files; nothing is fetched at run time except la-gram-git through npx.
 metadata:
@@ -36,8 +36,9 @@ path is taken from where `la-view` runs), then
 `la-gram-git` on `PATH`, then `npx --yes @linked.archi/la-gram-git@0`, the release the skill reads
 (network on first use; set `LA_GRAM_GIT_NPX=0` to forbid it). Without it, `add` refuses to write unless given `--no-fix`.
 
-Optional companion: `linked-archi-query` (the linked-archi-apm package) to decide what a view
-shows with tested questions over the model.
+Optional companions: `linked-archi-query` (the linked-archi-apm package) to decide what a view
+shows with tested questions over the model; `linked-archi-model`, of this package, to say what a
+name means in the model (`la-model resolve`) and to add what the model lacks.
 
 ## When to use it, and when not
 
@@ -53,7 +54,7 @@ diagrams, and deciding what a relationship type means.
 
 | Command | Does |
 |---|---|
-| `la-view add MODEL SPEC --outdir DIR [--write \| --out F] [--agent IRI]` | resolve, route, check, write, verify, preview, record the edit. A dry run unless `--write` or `--out` |
+| `la-view add MODEL SPEC --outdir DIR [--write \| --out F] [--agent IRI] [--json]` | resolve, place, route, check, write, verify, preview, record the edit. A dry run unless `--write` or `--out`. The report is saved as text and as JSON; `--json` prints the JSON |
 | `la-view render MODEL --outdir DIR (--label L \| --view IRI \| --all)` | SVG and PNG of views, from the RDF alone |
 | `la-view inventory MODEL` | every view: kind, viewpoint, boxes, lines, members |
 | `la-view check MODEL [-o REPORT.md]` | integrity errors and modelling warnings |
@@ -80,6 +81,12 @@ show. Run `la-view inventory MODEL` too: it shows whether a suitable empty diagr
   states), and tell the user the model changes, not only a view
   ([view-serialization.md](references/view-serialization.md), *Relationships a view adds*). Every
   relationship `create` adds is marked `arch:approvalState arch:Proposed`: a person approves it.
+  Give `source:` for what they come from, when a document or a meeting asked for the view: a
+  part of it can be named by its lines, a quote or a time
+  ([spec-format.md](references/spec-format.md), *source*).
+- **Names:** a box's `label` is matched as la-model matches a name. When unsure what a name
+  means in the model and linked-archi-model is installed, run `la-model resolve MODEL --from SPEC`
+  before the dry run: it lists, for each box, the elements it could be.
 - **Nesting:** nest only where a structural relationship exists (a function in its component).
 - **One placement:** la-gram draws an element once in a view, and a relationship once.
 
@@ -88,7 +95,9 @@ show. Run `la-view inventory MODEL` too: it shows whether a suitable empty diagr
 Write it in the work directory: a one-off input, not a record of the view. The format is in
 [spec-format.md](references/spec-format.md); [the example](assets/examples/order-data-flow.yaml)
 runs against [an example model](assets/examples/acme-shop.trig). Lay the boxes out by
-[layout-and-routing.md](references/layout-and-routing.md) before writing coordinates.
+[layout-and-routing.md](references/layout-and-routing.md) before writing coordinates, or leave
+out `x` and `y` for `add` to place the boxes in rows by the metamodel's layers (business above
+application above technology), which suits a layered view and makes a first draft of any other.
 
 ### 4. Dry run, and look
 
@@ -97,7 +106,10 @@ python3 <skill>/scripts/la-view add MODEL.trig .cache/view-work/spec.yaml --outd
 ```
 
 Read the report, open the PNG. Fix every **problem**: nothing is written while one remains,
-and the PNG then shows the spec as it stands, the boxes and lines at fault in red. Treat
+and the PNG then shows the spec as it stands, the boxes and lines at fault in red. Each problem
+and warning starts with the entries it is about (`box web-shop`, `link 3`, `view`), what
+`la-gram-git check` finds too; `add-view-report.json` in the work directory lists them with
+their `entries`, and every box's place, for a program to read (`--json` prints it). Treat
 warnings as decisions: relationships alike, nesting without a relationship, a parent's name
 space, a name la-gram would cut short, a drawing far from where la-gram opens a view, and what
 la-gram's validation finds in the result that the model did not have, such as a box outside the

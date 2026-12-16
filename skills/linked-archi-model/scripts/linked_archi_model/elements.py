@@ -8,25 +8,18 @@ the ontologies by `tools/build_element_types.py` (`make forms`). A type may be o
 the model conforms to or of core, a class the model declares itself under one of those (a
 specialization), or one the model's elements already have.
 
-A name is compared as a person reads it, when no name matches as written: case, spaces, hyphens
-and underscores aside (`key`).
+A type's name is compared as a person reads it, when none matches as written: case, spaces,
+hyphens and underscores aside (`names.key`).
 """
 import difflib
 import json
 import os
 import re
 
+from .names import key
 from .rdf import ARCH, KNOWN_PREFIXES, ModelError, local
 
 TABLE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "assets", "element-types.json")
-# Core's classes every concept has beside its type: never what a type names.
-STRUCTURAL = frozenset(ARCH + c for c in ("ModelConcept", "Element", "QualifiedRelationship", "Model", "View",
-                                          "Diagram", "Catalog", "Matrix", "Folder"))
-
-
-def key(text):
-    """A name as a person reads it: case, spaces, hyphens and underscores aside."""
-    return re.sub(r"[\s_-]+", "", str(text)).casefold()
 
 
 def namespace(iri):
@@ -80,71 +73,6 @@ class ElementTypes:
     def unknown_metamodels(self, model):
         """The metamodels the model conforms to that the table does not know: their types are not checked."""
         return [mm for mm in model.metamodels if mm not in self.metamodels]
-
-
-class Contents:
-    """The model's elements and relationships, read once."""
-
-    def __init__(self, model):
-        self.model = model
-        labels, types = {}, {}
-        for r in model.select("""SELECT ?e ?l (LANG(?l) AS ?lang) ?t WHERE { ?e arch:inModel ?m . ?m a arch:Model .
-                FILTER NOT EXISTS { ?e arch:source ?s } FILTER NOT EXISTS { ?e a arch:View }
-                FILTER NOT EXISTS { ?e a arch:Folder }
-                OPTIONAL { ?e skos:prefLabel ?l } OPTIONAL { ?e a ?t } }"""):
-            labels.setdefault(r["e"], set())
-            types.setdefault(r["e"], set())
-            if r["l"] is not None:
-                labels[r["e"]].add((r["lang"] or "", r["l"]))
-            if r["t"] is not None:
-                types[r["e"]].add(r["t"])
-        self.elements = [{"iri": e, "label": _one_label(model, e, labels[e]), "type": main_type(types[e])}
-                         for e in sorted(labels)]
-        self.relationships = []
-        rel_types = {}
-        for r in model.select("SELECT ?r ?t ?s ?o WHERE { ?r arch:source ?s ; arch:target ?o . OPTIONAL { ?r a ?t } }"):
-            rel_types.setdefault((r["r"], r["s"], r["o"]), set())
-            if r["t"] is not None:
-                rel_types[(r["r"], r["s"], r["o"])].add(r["t"])
-        for (r, s, o), ts in sorted(rel_types.items()):
-            self.relationships.append({"iri": r, "type": main_type(ts), "source": s, "target": o})
-        self.by_iri = {e["iri"]: e for e in self.elements}
-
-    def named(self, name, extra=()):
-        """The elements named `name` among the model's and `extra`: as written, else as a person reads it."""
-        pool = list(self.elements) + list(extra)
-        exact = [e for e in pool if e["label"] == name]
-        return exact or [e for e in pool if key(e["label"]) == key(name)]
-
-    def similar(self, name, n=3, extra=()):
-        """Names close to `name`, for a reference that matches none."""
-        names = sorted({e["label"] for e in list(self.elements) + list(extra) if e["label"]})
-        return difflib.get_close_matches(str(name), names, n=n, cutoff=0.6)
-
-    def label(self, iri, extra=()):
-        for e in list(extra) + self.elements:
-            if e["iri"] == iri:
-                return e["label"]
-        return self.model.label(iri)
-
-
-def main_type(types):
-    """The type to show: a metamodel's, else core's own element type, never a class every concept has."""
-    named = sorted(t for t in types if not t.startswith(ARCH))
-    if named:
-        return named[0]
-    own = sorted(t for t in types if t not in STRUCTURAL)
-    return own[0] if own else None
-
-
-def _one_label(model, iri, labels):
-    """Its name in the model's language, else in none, else the first by language."""
-    if not labels:
-        return local(iri)
-    by_lang = {}
-    for lang, label in sorted(labels):
-        by_lang.setdefault(lang.lower(), label)
-    return by_lang.get(model.lang.lower()) or by_lang.get("") or next(iter(by_lang.values()))
 
 
 def own_types(model, table):

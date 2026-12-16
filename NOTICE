@@ -7,11 +7,12 @@ Agent Skills for writing Linked.Archi architecture models in the form the la-gra
 modeller reads and writes.
 
 skills/linked-archi-view/assets/relationship-forms.json, its copy in
-skills/linked-archi-model/assets/, and skills/linked-archi-model/assets/element-types.json
-are derived from the Linked.Archi metamodel ontologies published at
-https://meta.linked.archi/: for each relationship class the first records the predicate
-and the qualified-form property those ontologies declare, and for each element type the
-last records its name and the metamodels whose concepts it is among. The ontologies they
+skills/linked-archi-model/assets/, skills/linked-archi-model/assets/element-types.json
+and its copy in skills/linked-archi-view/assets/ are derived from the Linked.Archi
+metamodel ontologies published at https://meta.linked.archi/: for each relationship
+class the first records the predicate and the qualified-form property those ontologies
+declare, and for each element type the second records its name, the metamodels whose
+concepts it is among, and the band their diagrams keep it in. The ontologies they
 are derived from are licensed CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/);
 each table lists them by namespace. This package contains no other copy of the
 ontologies; it binds to their namespace IRIs.

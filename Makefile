@@ -84,6 +84,7 @@ forms:
 	cp skills/linked-archi-view/assets/relationship-forms.json skills/linked-archi-model/assets/
 	$(PY) tools/build_element_types.py "$(KERNEL)/assets" \
 	  --source "@linked.archi/kernel $(KERNEL_VERSION), assets/"
+	cp skills/linked-archi-model/assets/element-types.json skills/linked-archi-view/assets/
 
 # Writes the committed example model, then runs la-gram-git fix and check on it. The model
 # is built from fixed ids, so an unchanged builder gives a byte-identical file.

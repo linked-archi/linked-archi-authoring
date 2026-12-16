@@ -1,6 +1,6 @@
 """la-view: add a view to a Linked.Archi model file as la-gram writes it, and look at what is there.
 
-  la-view add MODEL SPEC --outdir DIR [--write | --out FILE] [--agent IRI] [--no-fix] [--no-png]
+  la-view add MODEL SPEC --outdir DIR [--write | --out FILE] [--agent IRI] [--no-fix] [--no-png] [--json]
   la-view render MODEL --outdir DIR (--label NAME | --view IRI | --all) [--no-png]
   la-view inventory MODEL
   la-view check MODEL [-o REPORT.md] [--max N]
@@ -9,14 +9,16 @@
 
 MODEL is a model file la-gram opens: TriG (.trig, la-gram's default) or Turtle (.ttl); N-Quads
 and N-Triples are read too. `add` and `fix-reifies` are dry runs unless --write or --out is
-given. Exit codes: 0 done, 1 problems found, 2 the command could not run.
+given. Exit codes: 0 done, 1 problems found, 2 the command could not run. With --json, `add`
+prints one JSON object, also when the command could not run.
 """
 import argparse
+import json
 import os
 import platform
 import sys
 
-from . import __version__
+from . import COMMAND, __version__
 
 
 def _parser():
@@ -38,6 +40,8 @@ def _parser():
     p.add_argument("--no-fix", action="store_true",
                    help="write without la-gram-git fix: valid RDF, not laid out as la-gram writes it")
     p.add_argument("--no-png", action="store_true", help="SVG preview only")
+    p.add_argument("--json", action="store_true",
+                   help="print the report as one JSON object; it is saved as add-view-report.json either way")
 
     p = sub.add_parser("render", help="draw views to SVG and PNG from the RDF alone")
     p.add_argument("model")
@@ -77,7 +81,7 @@ def main(argv=None):
         if a.command == "add":
             from .add import add_view
             return add_view(a.model, a.spec, a.outdir, write=a.write, out=a.out, fix=not a.no_fix, png=not a.no_png,
-                            agent=a.agent)
+                            agent=a.agent, as_json=a.json)
         model = ModelFile(a.model)
         if a.command == "render":
             return _render(model, a)
@@ -88,10 +92,11 @@ def main(argv=None):
         if a.command == "fix-reifies":
             from .reifies import fix_reifies
             return fix_reifies(model, a.outdir, write=a.write, out=a.out, fix=not a.no_fix)
-    except ModelError as e:
-        print(f"ERROR: {e}", file=sys.stderr)
-        return 2
-    except OSError as e:
+    except (ModelError, OSError) as e:
+        if getattr(a, "json", False):
+            # A program reading the output reads why too, in the form it reads a report.
+            print(json.dumps({"command": f"{COMMAND} {a.command}", "version": __version__, "exit": 2,
+                              "error": str(e)}, indent=2, ensure_ascii=False))
         print(f"ERROR: {e}", file=sys.stderr)
         return 2
     return 2

@@ -6,6 +6,8 @@ between them; every segment is horizontal or vertical.
 """
 import math
 
+from .findings import Finding
+
 # How la-gram fits an element's name in its box, in its own font: 11px, 0.55em a character by
 # its estimate, lines 13px apart, beside the type's badge (20px, 4px from the edges) in the
 # top right corner. It gives the name as many lines as the box holds, at least three, and cuts
@@ -46,6 +48,26 @@ def name_lines(name, w, h):
 
 def box(n):
     return n["x"], n["y"], n["x"] + n["w"], n["y"] + n["h"]
+
+
+def route(s, t, points=None, bends=None):
+    """The route a spec gives a line from box `s` to box `t`: whole, as `points`, or as `bends`, its
+    corners, the ends put on the boxes. None when it gives neither: `routes` routes the line."""
+    if points:
+        return [tuple(int(v) for v in p) for p in points]
+    if bends:
+        bends = [tuple(int(v) for v in p) for p in bends]
+        return [attach(s, bends[0])] + bends + [attach(t, bends[-1])]
+    return None
+
+
+def runs_through(p, q, b):
+    """Whether the horizontal or vertical stretch p–q runs through box `b`, or along its border."""
+    x0, y0, x1, y1 = b
+    sx0, sx1 = sorted((p[0], q[0]))
+    sy0, sy1 = sorted((p[1], q[1]))
+    return (sx0 == sx1 and x0 <= sx0 <= x1 and sy0 < y1 and y0 < sy1) or \
+           (sy0 == sy1 and y0 <= sy0 <= y1 and sx0 < x1 and x0 < sx1)
 
 
 def attach(b, toward):
@@ -107,15 +129,16 @@ def check_geometry(nodes, links, problems, warnings, faults=None):
     lines on one stretch, a diagonal segment. A name la-gram would cut short, and a drawing far
     from where la-gram opens a view, are warned of. `faults`, when given, gathers the keys of
     the boxes and the numbers of the lines at fault in its `boxes` and `links`, for the preview
-    to draw in red.
+    to draw in red. Each problem and warning names the boxes and lines it is about.
     """
     faults = faults if faults is not None else {"boxes": set(), "links": set()}
     for k, n in nodes.items():
         if n.get("label_") and n["w"] > 0 and n["h"] > 0:
             shown, needed = name_lines(n["label_"], n["w"], n["h"])
             if needed > len(shown):
-                warnings.append(f"box {k}: {n['label_']!r} needs {needed} lines in a {n['w']}×{n['h']} box, "
-                                f"which holds {len(shown)}; la-gram cuts it with {ELLIPSIS}: make the box wider or taller")
+                warnings.append(Finding(f"box {k}: {n['label_']!r} needs {needed} lines in a {n['w']}×{n['h']} box, "
+                                        f"which holds {len(shown)}; la-gram cuts it with {ELLIPSIS}: make the box "
+                                        "wider or taller", [f"box {k}"]))
     xs = [n["x"] for n in nodes.values()] + [p[0] for lk in links for p in lk.get("route") or ()]
     ys = [n["y"] for n in nodes.values()] + [p[1] for lk in links for p in lk.get("route") or ()]
     if xs and (min(xs) > FAR or min(ys) > FAR):
@@ -135,10 +158,11 @@ def check_geometry(nodes, links, problems, warnings, faults=None):
             px0, py0, px1, py1 = box(nodes[p])
             x0, y0, x1, y1 = box(n)
             if not (px0 < x0 and py0 < y0 and x1 < px1 and y1 < py1):
-                problems.append(f"box {k} is not strictly inside its parent {p}")
+                problems.append(Finding(f"box {k} is not strictly inside its parent {p}", [f"box {k}"]))
                 faults["boxes"].add(k)
             elif y0 - py0 < 30:
-                warnings.append(f"box {k} starts {y0 - py0}px below {p}'s top edge; the parent's name needs about 30px")
+                warnings.append(Finding(f"box {k} starts {y0 - py0}px below {p}'s top edge; the parent's name needs "
+                                        "about 30px", [f"box {k}"]))
     keys = list(nodes)
     for i, a in enumerate(keys):
         for b in keys[i + 1:]:
@@ -147,7 +171,7 @@ def check_geometry(nodes, links, problems, warnings, faults=None):
             ax0, ay0, ax1, ay1 = box(nodes[a])
             bx0, by0, bx1, by1 = box(nodes[b])
             if ax0 < bx1 and bx0 < ax1 and ay0 < by1 and by0 < ay1:
-                problems.append(f"boxes overlap: {a} / {b}")
+                problems.append(Finding(f"boxes overlap: {a} / {b}", [f"box {a}", f"box {b}"]))
                 faults["boxes"].update((a, b))
 
     segs, ends = [], {}
@@ -156,7 +180,7 @@ def check_geometry(nodes, links, problems, warnings, faults=None):
         name = f"link {number} ({s} → {t})"
 
         def fault(text):
-            problems.append(f"{name}: {text}")
+            problems.append(Finding(f"{name}: {text}", [f"link {number}"]))
             faults["links"].add(number)
 
         if len(pts) < 2:
@@ -168,7 +192,8 @@ def check_geometry(nodes, links, problems, warnings, faults=None):
             fault(f"end {list(pts[-1])} is not on {t}'s border")
         for key, p in ((s, pts[0]), (t, pts[-1])):
             if (key, p) in ends:
-                warnings.append(f"{name} and {ends[(key, p)][0]} meet {key} at the same point {list(p)}")
+                warnings.append(Finding(f"{name} and {ends[(key, p)][0]} meet {key} at the same point {list(p)}",
+                                        [f"link {number}", f"link {ends[(key, p)][1]}"]))
             ends[(key, p)] = (name, number)
         allowed = {s, t, *ancestors(s), *ancestors(t)}
         for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
@@ -176,13 +201,7 @@ def check_geometry(nodes, links, problems, warnings, faults=None):
                 fault(f"diagonal segment {[x0, y0]}–{[x1, y1]}; add a bend")
             segs.append((name, number, (x0, y0), (x1, y1)))
             for k, n in nodes.items():
-                if k in allowed:
-                    continue
-                bx0, by0, bx1, by1 = box(n)
-                sx0, sx1 = sorted((x0, x1))
-                sy0, sy1 = sorted((y0, y1))
-                if (sx0 == sx1 and bx0 <= sx0 <= bx1 and sy0 < by1 and by0 < sy1) or \
-                   (sy0 == sy1 and by0 <= sy0 <= by1 and sx0 < bx1 and bx0 < sx1):
+                if k not in allowed and runs_through((x0, y0), (x1, y1), box(n)):
                     fault(f"segment {[x0, y0]}–{[x1, y1]} runs through or along box {k}")
     crossings = 0
     for i, (n1, k1, a0, a1) in enumerate(segs):
@@ -191,11 +210,13 @@ def check_geometry(nodes, links, problems, warnings, faults=None):
                 continue
             if a0[0] == a1[0] == b0[0] == b1[0] and \
                max(min(a0[1], a1[1]), min(b0[1], b1[1])) < min(max(a0[1], a1[1]), max(b0[1], b1[1])):
-                problems.append(f"{n1} and {n2} overlap on the vertical line x={a0[0]}")
+                problems.append(Finding(f"{n1} and {n2} overlap on the vertical line x={a0[0]}",
+                                        [f"link {k1}", f"link {k2}"]))
                 faults["links"].update((k1, k2))
             if a0[1] == a1[1] == b0[1] == b1[1] and \
                max(min(a0[0], a1[0]), min(b0[0], b1[0])) < min(max(a0[0], a1[0]), max(b0[0], b1[0])):
-                problems.append(f"{n1} and {n2} overlap on the horizontal line y={a0[1]}")
+                problems.append(Finding(f"{n1} and {n2} overlap on the horizontal line y={a0[1]}",
+                                        [f"link {k1}", f"link {k2}"]))
                 faults["links"].update((k1, k2))
             for v0, v1, h0, h1 in ((a0, a1, b0, b1), (b0, b1, a0, a1)):
                 if v0[0] == v1[0] and h0[1] == h1[1] and min(h0[0], h1[0]) < v0[0] < max(h0[0], h1[0]) \

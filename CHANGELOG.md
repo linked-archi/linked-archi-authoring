@@ -9,6 +9,61 @@ publishes that text on GitHub when the version is tagged.
 
 ## [Unreleased]
 
+### Added
+
+- `la-model resolve` says what names could mean in a model, before a spec is written. For each
+  name it lists the elements it could be, best first: the same name, another name of the
+  element (`skos:altLabel`), a close name, and with `--type`, those of that type before the
+  others. Each comes with its type, folder, relationships and views, and each name gets a
+  status: `one`, `several`, `close` or `none`. It takes names on the command line, or from a
+  list, a la-model spec or a la-view spec (`--from`), and prints text or JSON (`--json`). It
+  only reads.
+- A source can name the part of a document or a recording that a change comes from, written as
+  a fragment of its IRI: lines (`#line=40,42`, RFC 5147), characters (`#char=`), a quote, found
+  in the document's local copy and named by the lines it is on, or a time (`#t=754,781`, Media
+  Fragments). `sources:` names each document once, for entries to refer to. With the
+  document's file, lines, characters and quotes are checked against it. The report numbers
+  what the change is derived from and marks each entry with its numbers.
+- `la-view add` takes `source:` too, for the relationships a view adds: for the whole spec, or
+  for one line in its `create`. A relationship it adds with neither a source nor `derivedFrom`
+  is warned of.
+- `la-view add` places the boxes a spec gives no `x` and `y`, in rows by the bands of the
+  model's metamodel, top first: ArchiMate's motivation, strategy, business, application,
+  technology, implementation and migration. A box of no band, such as an ArchiMate 4 process,
+  goes with the boxes it is related to. Each row is ordered to keep lines short. Placed boxes
+  go below the boxes the spec places itself, and inside a box, under its name. A placed box
+  with nothing inside is as wide as its name needs.
+- Every problem and warning of `la-model add` and `la-view add` names the entries of the spec
+  it is about (`element 2`, `relationship 1`, `box web-shop`, `link 3`, `view`). So does each
+  line of what `la-gram-git check` finds, matched to the entry that added or drew the concept
+  it is about.
+- Both `add` commands save their report as JSON too, in `add-model-report.json` and
+  `add-view-report.json`. `--json` prints it, and prints JSON also when the command cannot
+  run. Its `outcome` is `written`, `dry_run` or `refused`.
+- `element-types.json` gives each element type its band in the metamodel's diagrams
+  (`arch:diagramGroupOrder`). linked-archi-view has its own copy.
+
+### Changed
+
+- Both skills match a name the same way: as written, then with case, spaces, hyphens and
+  underscores aside. `la-view add` finds a box's `label` this way. It lists the elements' IRIs
+  when several have the name, and gives the closest names when none has it. 0.2.0 matched a
+  box's name only as written.
+- A line given neither `points` nor `bends` keeps its straight line or Z when nothing is in
+  the way. When that route would run through a box, along another line, or end where another
+  line ends on the same box, the line is routed around them. A spec that 0.2.0 drew without a
+  problem is drawn as before, except for a line that ended where another did, which 0.2.0
+  warned of. A line between a box and a box inside it is now routed; 0.2.0 refused it.
+- A box given no `w` or `h` grows to hold the boxes drawn inside it, with 40px at the sides
+  and top and 20px below. 0.2.0 kept it at 120 × 55 and refused the boxes inside as being
+  outside it.
+- `la-view add` refuses a key it does not know, at the top of a spec and in `create`, as
+  `la-model add` does. 0.2.0 ignored it.
+- `la-view add` refuses to create a relationship of a type from a metamodel the model does not
+  conform to, as `la-model add` does: `la-gram-git check` does not report one. 0.2.0 added it.
+- A problem with the change's `source` is reported once, as `source: …`, instead of once for
+  each entry.
+
 ## [0.2.0] - 2026-12-16
 
 ### Added

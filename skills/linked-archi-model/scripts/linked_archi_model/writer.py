@@ -13,7 +13,9 @@
    outside the view's viewpoint — is compared too, and what the change adds is a warning:
    la-gram shows those to whoever opens the model.
 
-Nothing is written over the model here: the caller copies the checked file into place.
+Each line la-gram-git lists is named with the entries of the spec it is about, when the caller
+says how to find them (`entries_of`). Nothing is written over the model here: the caller copies
+the checked file into place.
 """
 import contextlib
 import os
@@ -23,6 +25,7 @@ import shutil
 import pyoxigraph as ox
 
 from . import lagramgit
+from .findings import CHECK, Finding
 from .rdf import FORMATS, ModelError, serialize, triples
 
 CHECKED = "la-gram-git-check.txt"
@@ -56,12 +59,14 @@ def clear(model, outdir, *more):
             os.remove(path)
 
 
-def write_checked(model, new_store, expected_added, outdir, fix=True, check=True, expected_removed=frozenset()):
+def write_checked(model, new_store, expected_added, outdir, fix=True, check=True, expected_removed=frozenset(),
+                  entries_of=None):
     """Write `new_store` to the work directory and verify it; returns a `Written`.
 
     `expected_added` and `expected_removed` are the triples the change means to add and to
     remove; any other difference is a problem. With `fix`, la-gram-git must be found and
-    must succeed, or it is a problem.
+    must succeed, or it is a problem. `entries_of`, given a line of la-gram-git, says which
+    entries of the spec it is about.
     """
     w = Written()
     w.path = os.path.join(outdir, f"{_stem(model)}.new{model.ext}")
@@ -79,7 +84,8 @@ def write_checked(model, new_store, expected_added, outdir, fix=True, check=True
         code, out = lagramgit.run(command, ["fix", os.path.abspath(w.path)], cwd=outdir)
         w.report.append(f"la-gram-git fix: exit {code}")
         if code != 0:
-            w.problems.append(f"la-gram-git fix failed: {_gist(out)} (all of it in {FIX_LOG})")
+            w.problems.append(Finding(f"la-gram-git fix failed: {_gist(out)} (all of it in {FIX_LOG})",
+                                      by="la-gram-git fix"))
             _save(outdir, FIX_LOG, out)
             return w
     elif not fix:
@@ -109,11 +115,11 @@ def write_checked(model, new_store, expected_added, outdir, fix=True, check=True
             + [f"+! {t}" for t in sorted(map(str, missing))] + [f"-! {t}" for t in sorted(map(str, kept))]))
 
     if check and command:
-        _check(model, w, command, outdir)
+        _check(model, w, command, outdir, entries_of or (lambda line: []))
     return w
 
 
-def _check(model, w, command, outdir):
+def _check(model, w, command, outdir, entries_of):
     """`la-gram-git check` on the new file and on the model as it is, and what the change adds."""
     after_code, after_text = lagramgit.run(command, ["check", os.path.abspath(w.path)], cwd=outdir)
     _save(outdir, CHECKED, after_text)
@@ -134,12 +140,14 @@ def _check(model, w, command, outdir):
     else:
         w.report.append(f"la-gram-git check: exit {after_code} (the model before: exit {before_code})")
         if after_code != 1:
-            w.problems.append(f"la-gram-git check could not run: {_gist(after_text)} (all of it in {CHECKED})")
+            w.problems.append(Finding(f"la-gram-git check could not run: {_gist(after_text)} (all of it in {CHECKED})",
+                                      by=CHECK))
         elif not after.failures:
-            w.problems.append(f"la-gram-git check fails, and its output could not be read: see {CHECKED}")
+            w.problems.append(Finding(f"la-gram-git check fails, and its output could not be read: see {CHECKED}",
+                                      by=CHECK))
         elif before_code == 0 or failures:
             w.problems.append(_listing(model, "la-gram-git check fails on what the change adds",
-                                       failures or after.failures))
+                                       failures or after.failures, entries_of))
         else:
             w.warnings.append(f"la-gram-git check fails on the model already, and on nothing the change adds: "
                               f"compare {CHECKED} with {CHECKED_BEFORE}")
@@ -161,7 +169,7 @@ def _check(model, w, command, outdir):
         head = f"la-gram-git lists {_count(len(added), 'finding')} the model did not have"
         if cut:
             head += " (some may be older ones it did not list before: its lists stop at 50)"
-        w.warnings.append(_listing(model, head, added))
+        w.warnings.append(_listing(model, head, added, entries_of))
 
 
 def _count(n, word):
@@ -174,12 +182,15 @@ def _gist(text):
     return next((line for line in lines if "Error" in line), lines[-1] if lines else "no output")
 
 
-def _listing(model, head, lines):
-    """`head`, then `lines` one under another, their IRIs shortened as elsewhere in the report."""
-    shown = [f"      {_shorten(model, line)}" for line in lines[:LISTED]]
+def _listing(model, head, lines, entries_of):
+    """`head`, then `lines` one under another, each after the entries it is about, their IRIs shortened as
+    elsewhere in the report: a finding that keeps each line with its entries."""
+    named = [(line, entries_of(line)) for line in lines]
+    shown = [f"      {', '.join(entries) + ': ' if entries else ''}{_shorten(model, line)}"
+             for line, entries in named[:LISTED]]
     if len(lines) > LISTED:
         shown.append(f"      … and {len(lines) - LISTED} more in {CHECKED}")
-    return "\n".join([f"{head}:"] + shown)
+    return Finding("\n".join([f"{head}:"] + shown), by=CHECK, lines=named)
 
 
 def _shorten(model, line):

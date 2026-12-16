@@ -18,13 +18,18 @@ import os
 
 import pyoxigraph as ox
 
-from . import checks, geometry, provenance, render, writer
-from .forms import Forms, forms_of, resolve_type
+from . import COMMAND, __version__, checks, findings, geometry, place, provenance, render, routes, sources, writer
+from .elements import ElementTypes, namespace
+from .findings import Finding
+from .forms import Forms, forms_of, model_relationship_types, resolve_type
+from .names import Contents
 from .rdf import (AM4, ARCH, DCT, PROV, RDF, SKOS, VIS, ModelError, ModelFile, double, literal, local,
                   mint, mint_shape, nn, part, sparql_string, triples)
 
-DEFAULT_W, DEFAULT_H = 120, 55
 REPORT = "add-view-report.txt"
+REPORT_JSON = "add-view-report.json"
+SPEC_KEYS = {"view", "nodes", "links", "source", "sources"}
+CREATE_KEYS = {"derivedFrom", "definition", "predicate", "source"}
 VERB = {"ReadAccess": "reads", "WriteAccess": "writes", "ReadWriteAccess": "reads and writes",
         "Access": "accesses", "Flow": "flows to", "Serving": "serves", "Triggering": "triggers"}
 
@@ -43,13 +48,6 @@ def load_spec(path):
     if not isinstance(spec, dict):
         raise ModelError(f"{path}: a spec is a mapping with view, nodes and links")
     return spec
-
-
-def _element_by_label(model, label):
-    return [r["e"] for r in model.select(f"""SELECT DISTINCT ?e WHERE {{ ?e skos:prefLabel ?l .
-        FILTER(STR(?l) = {sparql_string(label)})
-        FILTER NOT EXISTS {{ ?e a arch:View }} FILTER NOT EXISTS {{ ?e arch:source ?s }}
-        FILTER NOT EXISTS {{ ?e a arch:Model }} FILTER NOT EXISTS {{ ?e a arch:Folder }} }} ORDER BY ?e""")]
 
 
 def _folder(model, ref):
@@ -71,16 +69,17 @@ def _type_of(model, iri):
     return rows[0]["t"] if rows else None
 
 
-def add_view(model_path, spec_path, outdir, write=False, out=None, fix=True, png=True, agent=None):
+def add_view(model_path, spec_path, outdir, write=False, out=None, fix=True, png=True, agent=None, as_json=False):
     """Run the command; returns the exit code (0 written or would be, 1 problems found).
 
-    `agent` is the IRI of the agent that runs the skill, named in the record of the edit.
+    `agent` is the IRI of the agent that runs the skill, named in the record of the edit. The
+    report is saved as text and as JSON; `as_json` prints the JSON one.
     """
     os.makedirs(outdir, exist_ok=True)
     spec = load_spec(spec_path)
     model = ModelFile(model_path)
     agent = _agent(model, agent) if agent else None
-    forms = Forms()
+    forms, table = Forms(), ElementTypes()
     problems, warnings, resolution = [], [], []
     faults = {"boxes": set(), "links": set()}  # what the preview of a refused spec draws in red
     c = model.compact
@@ -90,11 +89,21 @@ def add_view(model_path, spec_path, outdir, write=False, out=None, fix=True, png
         planned.append((s if not isinstance(s, str) else nn(s), nn(p), o if not isinstance(o, str) else nn(o), kind))
 
     def problem(text, box=None, link=None):
-        problems.append(text)
-        if box:
-            faults["boxes"].add(box)
+        """A problem with the boxes (a key, or several) and the line (its number) it is about, drawn in red."""
+        boxes = (box,) if isinstance(box, str) else tuple(box or ())
+        problems.append(Finding(text, [f"box {b}" for b in boxes] + ([f"link {link}"] if link else [])))
+        faults["boxes"].update(boxes)
         if link:
             faults["links"].add(link)
+
+    def about_view(text):
+        return Finding(text, ["view"])
+
+    for k in sorted(set(spec) - SPEC_KEYS):
+        problem(f"unknown key {k!r}: a spec has {', '.join(sorted(SPEC_KEYS))}")
+    spec_dir = os.path.dirname(os.path.abspath(spec_path))  # a source's file is found from the spec
+    docs, why = sources.documents(spec, spec_dir)
+    problems += why
 
     # -- the view
     vspec = spec.get("view") or {}
@@ -103,7 +112,7 @@ def add_view(model_path, spec_path, outdir, write=False, out=None, fix=True, png
         raise ModelError("view.label is required")
     svg_path = os.path.join(outdir, render.slug(label) + ".svg")
     writer.clear(model, outdir, svg_path, os.path.splitext(svg_path)[0] + ".png",
-                 os.path.join(outdir, REPORT))
+                 os.path.join(outdir, REPORT), os.path.join(outdir, REPORT_JSON))
     lang = vspec.get("lang") or model.lang
     existing = [r["v"] for r in model.select(f"""SELECT DISTINCT ?v WHERE {{ ?v a arch:View ; skos:prefLabel ?l .
         FILTER(STR(?l) = {sparql_string(label)}) }} ORDER BY ?v""")]
@@ -116,34 +125,38 @@ def add_view(model_path, spec_path, outdir, write=False, out=None, fix=True, png
             reuse = True
             vp = model.select(f"SELECT ?vp WHERE {{ <{view_iri}> arch:viewConformsToViewpoint ?vp }}")
             if vp:
-                warnings.append(f"the view keeps its viewpoint {local(vp[0]['vp'])}: check that every box fits it")
+                warnings.append(about_view(f"the view keeps its viewpoint {local(vp[0]['vp'])}: check that every box "
+                                           "fits it"))
             if vspec.get("viewpoint") or vspec.get("folder"):
-                warnings.append("view.viewpoint and view.folder are left as they are on an existing view")
+                warnings.append(about_view("view.viewpoint and view.folder are left as they are on an existing view"))
         else:
-            problems.append(f"a view named {label!r} exists ({c(view_iri)}); choose another name, or set "
-                            "view.use_existing: true if it is an empty diagram")
+            problems.append(about_view(f"a view named {label!r} exists ({c(view_iri)}); choose another name, or set "
+                                       "view.use_existing: true if it is an empty diagram"))
     else:
         if vspec.get("use_existing"):
-            warnings.append(f"use_existing: there is no view named {label!r}, so a new one is made")
+            warnings.append(about_view(f"use_existing: there is no view named {label!r}, so a new one is made"))
         view_iri = mint(model.namespace, "view")
     folder_iri = None
     if vspec.get("folder") and not reuse:
         folder_iri, why = _folder(model, vspec["folder"])
         if why:
-            problems.append(why)
+            problems.append(about_view(why))
     viewpoint = model.expand(vspec["viewpoint"]) if vspec.get("viewpoint") and not reuse else None
 
     # -- boxes
-    nodes = {}
+    nodes, contents = {}, Contents(model)
     for key, n in (spec.get("nodes") or {}).items():
         n = dict(n or {})
-        n.setdefault("w", DEFAULT_W)
-        n.setdefault("h", DEFAULT_H)
-        for f in ("x", "y", "w", "h"):
-            if not isinstance(n.get(f), int) or isinstance(n.get(f), bool):
+        for f in ("x", "y", "w", "h"):  # what is not given, place.py gives
+            if n.get(f) is None:
+                n[f] = None
+            elif not isinstance(n[f], int) or isinstance(n[f], bool):
                 problem(f"box {key}: {f} must be a whole number", box=key)
-                n[f] = int(n.get(f) or 0) if isinstance(n.get(f), (int, float)) else 0
-        if n["w"] <= 0 or n["h"] <= 0:
+                n[f] = int(n[f]) if isinstance(n[f], (int, float)) else 0
+        if (n["x"] is None) != (n["y"] is None):
+            problem(f"box {key}: give both x and y, or neither for la-view to place the box", box=key)
+            n["x"], n["y"] = n["x"] or 0, n["y"] or 0
+        if any(n[f] is not None and n[f] <= 0 for f in ("w", "h")):
             problem(f"box {key}: w and h must be positive", box=key)
         e = None
         if n.get("element"):
@@ -152,26 +165,25 @@ def add_view(model_path, spec_path, outdir, write=False, out=None, fix=True, png
                 problem(f"box {key}: element {n['element']} is not in the model", box=key)
                 e = None
         elif n.get("label"):
-            found = _element_by_label(model, n["label"])
-            if len(found) == 1:
-                e = found[0]
+            # Matched as la-model matches a name: as written, else case, spaces, hyphens and underscores aside.
+            found, why = contents.find(str(n["label"]))
+            if found:
+                e = found["iri"]
             else:
-                problem(f"box {key}: the name {n['label']!r} matches {len(found)} elements"
-                        + (": " + ", ".join(c(x) for x in found) if found else ""), box=key)
+                problem(f"box {key}: {why.replace('give its IRI', 'give element')}", box=key)
         else:
             problem(f"box {key}: give element or label", box=key)
         n["iri"] = e
         if e:
             t = _type_of(model, e)
-            n["label_"], n["type_"] = model.label(e), (local(t) if t else "?")
+            n["label_"], n["type_"], n["type_iri_"] = model.label(e), (local(t) if t else "?"), t
             resolution.append(f"  box {key:14} {n['label_']} [{n['type_']}] {c(e)}")
         nodes[key] = n
     shown = {}
     for key, n in nodes.items():
         if n["iri"] and n["iri"] in shown:
             problem(f"boxes {shown[n['iri']]} and {key} both show {n.get('label_')}: la-gram draws an element "
-                    "once in a view", box=key)
-            faults["boxes"].add(shown[n["iri"]])
+                    "once in a view", box=(shown[n["iri"]], key))
         elif n["iri"]:
             shown[n["iri"]] = key
         if n.get("parent") and n["parent"] not in nodes:
@@ -186,12 +198,16 @@ def add_view(model_path, spec_path, outdir, write=False, out=None, fix=True, png
                 break
             seen.add(p)
             p = nodes[p].get("parent")
+    # Boxes without x and y get their places, and boxes without w or h their sizes, before lines are routed.
+    pairs = [(lk.get("from"), lk.get("to")) for lk in spec.get("links") or []
+             if isinstance(lk, dict) and lk.get("from") in nodes and lk.get("to") in nodes]
+    placing = place.place(model, nodes, pairs, lambda text, key: problem(text, box=key))
     for key, n in nodes.items():
         p = n.get("parent")
         if p and n["iri"] and nodes[p]["iri"] and not model.ask(f"""ASK {{
                 {{ ?r arch:source <{nodes[p]['iri']}> ; arch:target <{n['iri']}> }} UNION
                 {{ ?r arch:source <{n['iri']}> ; arch:target <{nodes[p]['iri']}> }} }}"""):
-            warnings.append(f"box {key} is drawn inside {p}, and no relationship joins them")
+            warnings.append(Finding(f"box {key} is drawn inside {p}, and no relationship joins them", [f"box {key}"]))
 
     # -- lines
     links, creates = [], []
@@ -236,8 +252,9 @@ def add_view(model_path, spec_path, outdir, write=False, out=None, fix=True, png
                 pick = model.expand(lk["pick"])
                 rows = [r for r in rows if r["r"] == pick]
             if len(rows) > 1:
-                warnings.append(f"{name}: {len(rows)} relationships alike; drew {c(rows[0]['r'])} "
-                                f"(the others: {', '.join(c(r['r']) for r in rows[1:])}); set pick to choose")
+                warnings.append(Finding(f"{name}: {len(rows)} relationships alike; drew {c(rows[0]['r'])} (the others: "
+                                        f"{', '.join(c(r['r']) for r in rows[1:])}); set pick to choose",
+                                        [f"link {number}"]))
             if rows:
                 lk["rel"] = rows[0]["r"]
             elif lk.get("create"):
@@ -253,26 +270,39 @@ def add_view(model_path, spec_path, outdir, write=False, out=None, fix=True, png
                         f"{s.get('label_')} → {t.get('label_')}{hint}; add create to add one", link=number)
         lk["type_iri"] = rtype
         try:
-            if lk.get("points"):
-                lk["route"] = [tuple(int(v) for v in p) for p in lk["points"]]
-            elif lk.get("bends"):
-                bends = [tuple(int(v) for v in p) for p in lk["bends"]]
-                lk["route"] = [geometry.attach(geometry.box(s), bends[0])] + bends + \
-                              [geometry.attach(geometry.box(t), bends[-1])]
-            else:
-                lk["route"] = geometry.auto_route(geometry.box(s), geometry.box(t))
+            lk["route"] = geometry.route(geometry.box(s), geometry.box(t), lk.get("points"), lk.get("bends"))
         except (ValueError, TypeError) as e:
             problem(f"{name}: {e}", link=number)
             lk["route"] = [(s["x"], s["y"]), (t["x"], t["y"])]
         links.append(lk)
+    # The lines the spec gives no route, around the boxes and the lines it routes itself.
+    for lk, why in routes.route_lines(nodes, links):
+        problem(f"link {lk['n']} ({lk['from']} → {lk['to']}): {why}", link=lk["n"])
 
-    # -- relationships to add
+    # -- relationships to add, and what they come from: the change's sources, read once, or their own
     new_rels = []
+    shared, whys = sources.resolve_sources(model, contents, spec.get("source"), spec_dir, docs)
+    problems += [f"source: {w}" for w in whys]
+    spaces, used_types = table.spaces(model), set(model_relationship_types(model))
     for idx, lk, rtype in creates:
         s, t = nodes[lk["from"]], nodes[lk["to"]]
         cr = lk["create"] if isinstance(lk["create"], dict) else {}
+        for k in sorted(set(cr) - CREATE_KEYS):
+            problem(f"link {idx + 1}: create: unknown key {k!r}: create has {', '.join(sorted(CREATE_KEYS))}",
+                    link=idx + 1)
+        own = shared
+        if "source" in cr:
+            own, whys = sources.resolve_sources(model, contents, cr["source"], spec_dir, docs)
+            for w in whys:
+                problem(f"link {idx + 1}: source: {w}", link=idx + 1)
+        if namespace(rtype) in table.known and namespace(rtype) not in spaces and rtype not in used_types:
+            # As la-model checks it: no shape of the model's metamodels names the class, so
+            # la-gram-git check passes a relationship of it.
+            problem(f"link {idx + 1}: {c(rtype)} is a relationship type of {', '.join(table.metamodels_of(rtype))}, "
+                    f"which the model does not conform to (it conforms to {table.conforms_to(model)})", link=idx + 1)
+            continue
         predicate, pointer, w = forms_of(model, forms, rtype)
-        warnings += w
+        warnings += [Finding(f"link {idx + 1}: {x}", [f"link {idx + 1}"]) for x in w]
         if cr.get("predicate"):
             predicate = model.expand(cr["predicate"])
         if not predicate:
@@ -309,7 +339,14 @@ def add_view(model_path, spec_path, outdir, write=False, out=None, fix=True, png
         rel = mint(model.namespace, "relationship")
         lk["rel"] = rel
         new_rels.append({"iri": rel, "type": rtype, "s": s["iri"], "t": t["iri"], "predicate": predicate,
-                         "pointer": pointer, "derived": derived or [], "definition": definition})
+                         "pointer": pointer, "definition": definition, "where": f"link {idx + 1} ({lk['from']} → "
+                         f"{lk['to']})", "sources": list(dict.fromkeys(list(derived or []) + own))})
+    unsourced = [r["where"] for r in new_rels if not r["sources"]]
+    if unsourced:
+        warnings.append(Finding(f"{len(unsourced)} relationship{'s' if len(unsourced) > 1 else ''} added without a "
+                                f"source (prov:wasDerivedFrom): {'; '.join(unsourced)}. Give source: for the view or "
+                                "the link's create: the decision, document or recording it comes from",
+                                [findings.entry(w) for w in unsourced]))
 
     drawn = {}
     for lk in links:
@@ -326,12 +363,26 @@ def add_view(model_path, spec_path, outdir, write=False, out=None, fix=True, png
     crossings = geometry.check_geometry(nodes, links, problems, warnings, faults)
     state = "existing, empty" if reuse else ("the name is taken" if existing else "new")
     report = [f"view: {label} ({c(view_iri)}), {state}",
-              f"boxes: {len(nodes)}  lines: {len(links)}  relationships to add: {len(new_rels)}  crossings: {crossings}",
-              "resolution:"] + resolution
+              f"boxes: {len(nodes)}  lines: {len(links)}  relationships to add: {len(new_rels)}  crossings: {crossings}"]
+    report += (placing or []) + ["resolution:"] + resolution
+    added = {r["iri"]: r for r in new_rels}
+    result = {"command": f"{COMMAND} add", "version": __version__, "model": os.path.abspath(model_path),
+              "spec": os.path.abspath(spec_path), "outcome": "refused", "written_to": None, "checked_file": None,
+              "preview": None, "view": {"entry": "view", "iri": view_iri, "label": label, "state": state},
+              "boxes": [{"entry": f"box {k}", "element": n["iri"], "name": n.get("label_"), "type": n.get("type_"),
+                         "type_iri": n.get("type_iri_"), "x": n["x"], "y": n["y"], "w": n["w"], "h": n["h"],
+                         "parent": n.get("parent"), "placed": n.get("placed_", False), "band": n.get("band_")}
+                        for k, n in nodes.items()],
+              "links": [{"entry": f"link {lk['n']}", "from": lk["from"], "to": lk["to"], "relationship": lk.get("rel"),
+                         "type": local(lk["type_iri"]) if lk.get("type_iri") else None, "type_iri": lk.get("type_iri"),
+                         "added": lk.get("rel") in added,
+                         "sources": added[lk["rel"]]["sources"] if lk.get("rel") in added else [],
+                         "route": [list(p) for p in lk["route"]]} for lk in links]}
     if problems:
         svg, png_path = _draw_spec(nodes, links, faults, svg_path, png, label, len(problems))
         report.append(f"preview of the spec, what is wrong in red: {png_path or svg}")
-        return _finish(outdir, report, problems, warnings)
+        result["preview"] = png_path or svg
+        return _finish(outdir, report, problems, warnings, result, as_json)
 
     # -- the statements la-gram would write for it
     V = view_iri
@@ -357,7 +408,7 @@ def add_view(model_path, spec_path, outdir, write=False, out=None, fix=True, png
         add(R, RDF + "reifies", ox.Triple(nn(r["s"]), nn(r["predicate"]), nn(r["t"])))
         if r["definition"]:
             add(R, SKOS + "definition", literal(r["definition"], lang=lang))
-        for d in r["derived"]:
+        for d in r["sources"]:
             add(R, PROV + "wasDerivedFrom", nn(d), "provenance")
     for member in dict.fromkeys([n["iri"] for n in nodes.values()] + [lk["rel"] for lk in links]):
         add(member, ARCH + "inView", nn(V))
@@ -372,7 +423,7 @@ def add_view(model_path, spec_path, outdir, write=False, out=None, fix=True, png
         if n.get("parent"):
             add(N, VIS + "inNode", nn(node_iri[n["parent"]]), "views")
     for lk in links:
-        L = mint_shape(V, "link", model.namespace)
+        L = lk["shape"] = mint_shape(V, "link", model.namespace)
         add(L, RDF + "type", nn(VIS + "Link"), "views")
         add(L, VIS + "view", nn(V), "views")
         add(L, VIS + "archRelationship", nn(lk["rel"]), "views")
@@ -409,32 +460,51 @@ def add_view(model_path, spec_path, outdir, write=False, out=None, fix=True, png
     for name, n in checks.view_checks(model, new_store, V):
         report.append(f"check {name}: {n}")
         if n > before.get(name, 0):
-            problems.append(f"check failed: {name} ({n})")
+            problems.append(about_view(f"check failed: {name} ({n})"))
     if new_rels:
         report.append("relationships added, marked Proposed for a person to approve"
                       + (f", attributed to {c(agent)}:" if agent else ":"))
+        derived, numbers = sources.derived_from(c, new_rels, everything="every relationship added")
         for r in new_rels:
-            report.append(f"  {local(r['type'])} {c(r['iri'])}: {r['definition'] or ''}")
+            report.append(f"  {local(r['type'])} {c(r['iri'])}" + (f" ({numbers(r)})" if numbers(r) else "")
+                          + (f": {r['definition']}" if r["definition"] else ""))
+        report += derived
     svg, png_path = render.render_view(model, new_store, V, svg_path, png=png, title=label)
     report.append(f"preview: {png_path or svg}")
+    result["preview"] = png_path or svg
     if problems:
-        return _finish(outdir, report, problems, warnings)
+        return _finish(outdir, report, problems, warnings, result, as_json)
 
+    # What la-gram-git finds is named with the entry that drew or added it: the view, a box, a line.
+    concepts = findings.Concepts(contents)
+    concepts.add("view", iris=[V], names=[label])
+    for k, n in nodes.items():
+        concepts.add(f"box {k}", iris=[node_iri[k]], shows=[n["iri"]], shown_names=[n.get("label_")])
+    for lk in links:
+        r = added.get(lk["rel"])
+        if r:
+            concepts.add(f"link {lk['n']}", iris=[lk["shape"], r["iri"]], ends=[r["s"], r["t"]],
+                         predicate=r["predicate"], type_=r["type"])
+        else:
+            concepts.add(f"link {lk['n']}", iris=[lk["shape"]], shows=[lk["rel"]])
     # Without fix the file is not in la-gram's form, which `check` fails by design: both or neither.
     written = writer.write_checked(model, new_store, expected, outdir, fix=fix, check=fix,
-                                   expected_removed=expected_removed)
+                                   expected_removed=expected_removed, entries_of=concepts.entries_of)
     report += written.report
     problems += written.problems
     warnings += written.warnings
+    result["checked_file"] = written.path if written.store is not None else None
     if not problems:
         target = model_path if write else out
         if target:
             writer.install(written, target)
             report.append(f"WRITTEN: {target}")
+            result.update(outcome="written", written_to=os.path.abspath(target))
         else:
             report.append(f"dry run: the model is unchanged; the checked result is {written.path} "
                           "(run again with --write, or --out FILE)")
-    return _finish(outdir, report, problems, warnings)
+            result["outcome"] = "dry_run"
+    return _finish(outdir, report, problems, warnings, result, as_json)
 
 
 def _agent(model, ref):
@@ -473,13 +543,24 @@ def _draw_spec(nodes, links, faults, svg_path, png, label, problems):
     return render.draw(boxes, lines, svg_path, png=png, title=label, note=note)
 
 
-def _finish(outdir, report, problems, warnings):
+def _finish(outdir, report, problems, warnings, result, as_json=False):
+    """Save the report as text and as JSON, print one of them, and return the exit code."""
     report = report + ["warnings:"] + ([f"  - {w}" for w in warnings] or ["  none"])
     if problems:
         report += ["problems:"] + [f"  - {p}" for p in problems]
     path = os.path.join(outdir, REPORT)
     with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join(report) + "\n")
-    print("\n".join(line for line in report if not line.startswith(("  box ", "  link "))))
-    print(f"report: {path}")
-    return 1 if problems else 0
+    code = 1 if problems else 0
+    result = {**result, "exit": code, "problems": findings.as_json(problems, f"{COMMAND} add"),
+              "warnings": findings.as_json(warnings, f"{COMMAND} add"), "report": path,
+              "report_json": os.path.join(outdir, REPORT_JSON)}
+    text = json.dumps(result, indent=2, ensure_ascii=False)
+    with open(result["report_json"], "w", encoding="utf-8") as f:
+        f.write(text + "\n")
+    if as_json:
+        print(text)
+    else:
+        print("\n".join(line for line in report if not line.startswith(("  box ", "  link "))))
+        print(f"report: {path}")
+    return code

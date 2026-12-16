@@ -19,7 +19,7 @@ from unittest import mock
 
 import pyoxigraph as ox
 
-from linked_archi_view import __version__, checks, cli, geometry, lagramgit, provenance, render
+from linked_archi_view import __version__, checks, cli, geometry, lagramgit, place, provenance, render
 from linked_archi_view.add import add_view
 from linked_archi_view.forms import Forms, resolve_type
 from linked_archi_view.rdf import AM4, ARCH, PROV, RDF, SCHEMA, SKOS, VIS, XSD, DCT, ModelError, ModelFile, nn
@@ -33,6 +33,8 @@ NS = "https://example.org/acme/shop/"
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 DERIV = "https://meta.linked.archi/archimate4/derivation#"
 DRAFTER = "https://example.org/acme/agents/view-drafter"
+ADR = "https://example.org/acme/decisions/ADR-7"
+NOTES = "https://example.org/acme/notes/2026-12-09-order-review.md"
 
 ORDER_FLOW = {
     "view": {"label": "Order data flow", "folder": "Data flows"},
@@ -53,6 +55,19 @@ ORDER_FLOW = {
         {"from": "payments", "to": "payment", "type": "WriteAccess", "create": {"derivedFrom": "auto"}},
         {"from": "warehouse", "to": "stock", "type": "WriteAccess", "create": {"derivedFrom": "auto"}},
     ],
+}
+
+# The boxes with no x and y: la-view places them.
+PLACED = {
+    "view": {"label": "Order handling"},
+    "nodes": {"customer": {"label": "Customer"}, "place-order": {"label": "Place order"},
+              "online-ordering": {"label": "Online ordering"}, "web-shop": {"label": "Web shop"},
+              "order": {"label": "Order"}, "payments": {"label": "Payments"},
+              "take-payment": {"label": "Take payment", "parent": "payments"}, "payment": {"label": "Payment"}},
+    "links": [{"from": "customer", "to": "place-order"}, {"from": "online-ordering", "to": "place-order"},
+              {"from": "web-shop", "to": "online-ordering"}, {"from": "web-shop", "to": "order"},
+              {"from": "web-shop", "to": "payments"}, {"from": "take-payment", "to": "payment"},
+              {"from": "take-payment", "to": "order"}],
 }
 
 
@@ -484,6 +499,98 @@ class AddView(Work):
         code, out = self.run_add(self.spec(spec))
         self.assertEqual(code, 0, out)
 
+    def test_marks_what_a_relationship_it_adds_comes_from(self):
+        with open(os.path.join(self.dir, "notes.md"), "w", encoding="utf-8") as f:
+            f.write("# Review of the order flow\n\n- Payments reads each order before it takes a payment.\n")
+        spec = {"sources": {"review": {"iri": NOTES, "file": "notes.md"}},
+                "source": {"document": "review", "quote": "Payments reads each order"},
+                "view": {"label": "Payments and orders"},
+                "nodes": {"payments": {"label": "Payments", "x": 40, "y": 40},
+                          "order": {"label": "Order", "x": 240, "y": 40},
+                          "warehouse": {"label": "Warehouse", "x": 40, "y": 200},
+                          "customer": {"label": "Customer", "x": 240, "y": 200}},
+                "links": [{"from": "payments", "to": "order", "type": "ReadAccess", "create": {"derivedFrom": "auto"}},
+                          {"from": "warehouse", "to": "payments", "type": "Flow", "create": {"source": ADR}},
+                          {"from": "warehouse", "to": "customer", "type": "Serving", "create": True}]}
+        code, out = self.run_add(self.spec(spec), write=True)
+        self.assertEqual(code, 0, out)
+        m = ModelFile(self.model)
+
+        def derived(source, target, kind):
+            return {r["d"] for r in m.select(f"""SELECT ?d WHERE {{ ?r a am4:{kind} ; arch:source <{self.element(source)}> ;
+                arch:target <{self.element(target)}> ; prov:wasDerivedFrom ?d }}""")}
+        quoted = NOTES + "#line=2,3"
+        # Beside the premises of its derivation, the change's source; else a link's own, or the change's.
+        reads = derived("Payments", "Order", "ReadAccess")
+        self.assertEqual(len(reads), 3)
+        self.assertIn(quoted, reads)
+        self.assertEqual(derived("Warehouse", "Payments", "Flow"), {ADR})
+        self.assertEqual(derived("Warehouse", "Customer", "Serving"), {quoted})
+        self.assertIn(f"  3. <{quoted}>\n  4. <{ADR}>\n", out)
+        self.assertRegex(out, r"  ReadAccess \S+ \(from 1, 2, 3\): Derived by ArchiMate's DR3")
+        self.assertRegex(out, r"  Flow \S+ \(from 4\)\n  Serving \S+ \(from 3\)\n")
+        self.assertNotIn("without a source", out)
+
+    def test_says_what_is_wrong_with_a_source(self):
+        spec = {"view": {"label": "Warehouse flows"}, "origin": "meeting",
+                "nodes": {"payments": {"label": "Payments", "x": 40, "y": 40},
+                          "warehouse": {"label": "Warehouse", "x": 240, "y": 40}},
+                "links": [{"from": "warehouse", "to": "payments", "type": "Flow",
+                           "create": {"source": {"document": "review", "lines": 3}, "why": "said so"}}]}
+        code, out = self.run_add(self.spec(spec))
+        self.assertEqual(code, 1, out)
+        self.assertIn("unknown key 'origin': a spec has links, nodes, source, sources, view", out)
+        self.assertIn("link 1: create: unknown key 'why'", out)
+        self.assertIn("link 1: source: document 'review' is not one of sources: (the spec has none)", out)
+        spec.pop("origin")
+        spec["links"][0]["create"] = True
+        code, out = self.run_add(self.spec(spec))
+        self.assertEqual(code, 0, out)
+        self.assertIn("1 relationship added without a source (prov:wasDerivedFrom): link 1 (warehouse → payments)", out)
+
+    def test_refuses_to_create_a_relationship_of_a_metamodel_the_model_does_not_conform_to(self):
+        # la-gram-git check passes it: no shape of the model's metamodels names the class.
+        serving = "https://meta.linked.archi/archimate3/onto#Serving"
+        spec = {"source": ADR, "view": {"label": "Warehouse serves"},
+                "nodes": {"warehouse": {"label": "Warehouse", "x": 40, "y": 40},
+                          "customer": {"label": "Customer", "x": 240, "y": 40}},
+                "links": [{"from": "warehouse", "to": "customer", "type": f"<{serving}>", "create": True}]}
+        code, out = self.run_add(self.spec(spec))
+        self.assertEqual(code, 1, out)
+        self.assertRegex(out, r"link 1: \S+ is a relationship type of ArchiMate 3\.2 Metamodel, which the model "
+                              r"does not conform to \(it conforms to ArchiMate 4")
+        spec["links"][0]["type"] = "Serving"  # by name: ArchiMate 4's, which the model conforms to
+        code, out = self.run_add(self.spec(spec))
+        self.assertEqual(code, 0, out)
+
+    def test_reports_as_json_with_the_entries_at_fault(self):
+        spec = {"view": {"label": "Overlap"},
+                "nodes": {"a": {"label": "Web shop", "x": 0, "y": 0}, "b": {"label": "Order", "x": 60, "y": 20}}}
+        code, out = self.run_add(self.spec(spec), as_json=True)
+        self.assertEqual(code, 1, out)
+        report = json.loads(out)  # nothing else is printed
+        self.assertEqual((report["outcome"], report["exit"]), ("refused", 1))
+        self.assertIn({"entries": ["box a", "box b"], "message": "boxes overlap: a / b", "by": "la-view add"},
+                      report["problems"])
+        self.assertTrue(report["preview"].endswith("overlap.svg"))
+        code, out = self.run_add(self.spec(ORDER_FLOW), as_json=True)
+        self.assertEqual(code, 0, out)
+        report = json.loads(out)
+        self.assertEqual((report["outcome"], report["view"]["label"], report["view"]["state"]),
+                         ("dry_run", "Order data flow", "new"))
+        self.assertEqual(report["boxes"][0], {"entry": "box web-shop", "element": self.element("Web shop"),
+                                              "name": "Web shop", "type": "ApplicationComponent",
+                                              "type_iri": AM4 + "ApplicationComponent", "x": 40, "y": 160, "w": 120,
+                                              "h": 55, "parent": None, "placed": False, "band": None})
+        links = {lk["entry"]: lk for lk in report["links"]}
+        self.assertEqual((links["link 1"]["added"], links["link 1"]["sources"]), (False, []))
+        # A line given no route, with nothing in its way: straight, as before routes were searched for.
+        self.assertEqual(links["link 1"]["route"], [[160, 187], [240, 187]])
+        self.assertTrue(links["link 2"]["added"])
+        self.assertEqual(len(links["link 2"]["sources"]), 2)  # the premises of its derivation
+        # Its route as drawn: the bends of the spec, and the ends put on the boxes' borders.
+        self.assertEqual(links["link 2"]["route"], [[440, 87], [400, 87], [400, 175], [360, 175]])
+
     def test_reads_the_yaml_example_spec(self):
         try:
             import yaml  # noqa: F401
@@ -509,6 +616,31 @@ class AddView(Work):
         attributed = m.select(f"SELECT ?c WHERE {{ ?c prov:wasAttributedTo <{DRAFTER}> }}")
         self.assertEqual(len(attributed), 1)
         self.assertTrue(m.ask(f"ASK {{ <{attributed[0]['c']}> a am4:WriteAccess }}"))
+
+    def test_finds_a_box_by_its_name_as_la_model_does(self):
+        # As written, else case, spaces, hyphens and underscores aside: the same in both skills.
+        spec = {"view": {"label": "Shop and order"},
+                "nodes": {"a": {"label": "web-shop", "x": 40, "y": 40}, "b": {"label": "ORDER", "x": 240, "y": 40}}}
+        code, out = self.run_add(self.spec(spec))
+        self.assertEqual(code, 0, out)
+        self.assertRegex(self.report(), r"box a +Web shop \[")
+        self.assertRegex(self.report(), r"box b +Order \[")
+        # A name that matches none gives the closest names.
+        code, out = self.run_add(self.spec({"view": {"label": "Typo"},
+                                            "nodes": {"a": {"label": "Web shp", "x": 0, "y": 0}}}))
+        self.assertEqual(code, 1, out)
+        self.assertIn("box a: no element named 'Web shp'; did you mean 'Web shop'?", out)
+        # One that two elements have lists them, to give one by IRI.
+        other = NS + "element/another-order"
+        self.extend_model([(other, RDF + "type", AM4 + "BusinessObject", "semantic"),
+                           (other, SKOS + "prefLabel", ox.Literal("Order", language="en"), "semantic"),
+                           (other, ARCH + "inModel", NS + "model", "semantic")])
+        code, out = self.run_add(self.spec({"view": {"label": "Two orders"},
+                                            "nodes": {"a": {"label": "Order", "x": 0, "y": 0}}}))
+        self.assertEqual(code, 1, out)
+        self.assertIn("box a: the name 'Order' matches 2 elements", out)
+        self.assertIn("element/another-order", out)
+        self.assertIn("give element", out)
 
     def test_refuses_what_la_gram_would_not_draw(self):
         cases = {
@@ -593,6 +725,156 @@ class AddView(Work):
         m = ModelFile(out)
         self.assertFalse(m.named)
         self.assertEqual(len(m.select('SELECT ?v WHERE { ?v skos:prefLabel "Order data flow"@en }')), 1)
+
+
+class Placement(Work):
+    def add(self, spec):
+        code, out = self.run_add(self.spec(spec), as_json=True)
+        report = json.loads(out)
+        return code, report, {b["entry"][len("box "):]: b for b in report["boxes"]}, report["links"]
+
+    def test_places_boxes_in_rows_by_the_metamodel_s_bands(self):
+        code, report, boxes, links = self.add(PLACED)
+        self.assertEqual(code, 0, report["problems"])
+        self.assertEqual(report["problems"], [])
+        self.assertTrue(all(b["placed"] for b in boxes.values()))
+        # By the element's type; a process, a service and a function are of no one domain in ArchiMate 4, so
+        # each goes in the band of the boxes it is related to: Place order with Customer, the others with
+        # the applications.
+        self.assertEqual({k: b["band"] for k, b in boxes.items()},
+                         {"customer": "Business Domain", "place-order": "Business Domain",
+                          "online-ordering": "Application Domain", "web-shop": "Application Domain",
+                          "order": "Application Domain", "payments": "Application Domain",
+                          "take-payment": "Application Domain", "payment": "Application Domain"})
+        self.assertEqual(boxes["customer"]["y"], boxes["place-order"]["y"])  # one row
+        self.assertLess(boxes["customer"]["y"] + boxes["customer"]["h"], boxes["web-shop"]["y"])  # above
+        self.assertEqual(len({boxes[k]["y"] for k in ("online-ordering", "web-shop", "order", "payments",
+                                                      "payment")}), 1)
+        self.assertEqual((min(b["x"] for b in boxes.values()), min(b["y"] for b in boxes.values())), (40, 40))
+        # Take payment in Payments, under its name; Payments as large as that needs.
+        p, t = boxes["payments"], boxes["take-payment"]
+        self.assertEqual((t["x"] - p["x"], t["y"] - p["y"], p["w"], p["h"]), (40, 40, t["w"] + 80, t["h"] + 60))
+        # Every line routed clear of the boxes and of each other: no problem, no line ending where another does.
+        self.assertFalse([w for w in report["warnings"] if "same point" in w["message"]])
+        text = self.report()
+        self.assertIn("placed: 8 boxes, in rows by the bands of ArchiMate 4.0 Metamodel:\n"
+                      "  Business Domain: customer, place-order\n"
+                      "  Application Domain: online-ordering, web-shop, order, payments, take-payment, payment\n",
+                      text)
+
+    def test_places_a_class_the_model_declares_in_its_superclass_s_band(self):
+        mine, checkout = NS + "Microservice", NS + "element/checkout"
+        self.extend_model([(mine, RDF + "type", "http://www.w3.org/2002/07/owl#Class", "semantic"),
+                           (mine, "http://www.w3.org/2000/01/rdf-schema#subClassOf", AM4 + "ApplicationComponent",
+                            "semantic"),
+                           (checkout, RDF + "type", mine, "semantic"),
+                           (checkout, SKOS + "prefLabel", ox.Literal("Checkout", language="en"), "semantic"),
+                           (checkout, ARCH + "inModel", NS + "model", "semantic")])
+        code, report, boxes, _ = self.add({"view": {"label": "Mine"}, "nodes": {
+            "checkout": {"label": "Checkout"}, "customer": {"label": "Customer"}}})
+        self.assertEqual(code, 0, report["problems"])
+        self.assertEqual(boxes["checkout"]["band"], "Application Domain")
+        self.assertLess(boxes["customer"]["y"], boxes["checkout"]["y"])
+
+    def test_places_boxes_below_those_the_spec_places(self):
+        code, report, boxes, _ = self.add({"view": {"label": "Partly placed"}, "nodes": {
+            "web-shop": {"label": "Web shop", "x": 100, "y": 60}, "order": {"label": "Order"}},
+            "links": [{"from": "web-shop", "to": "order"}]})
+        self.assertEqual(code, 0, report["problems"])
+        self.assertEqual((boxes["web-shop"]["x"], boxes["web-shop"]["y"], boxes["web-shop"]["placed"]),
+                         (100, 60, False))
+        self.assertEqual((boxes["order"]["x"], boxes["order"]["y"]), (100, 60 + 55 + 80))
+
+    def test_a_box_given_no_size_holds_the_boxes_in_it(self):
+        code, report, boxes, _ = self.add({"view": {"label": "Grown"}, "nodes": {
+            "payments": {"label": "Payments", "x": 40, "y": 40},
+            "take-payment": {"label": "Take payment", "x": 80, "y": 90, "parent": "payments"},
+            "warehouse": {"label": "Warehouse", "x": 400, "y": 40},
+            "reserve-stock": {"label": "Reserve stock", "parent": "warehouse"}}})
+        self.assertEqual(code, 0, report["problems"])
+        # The box in it placed by the spec: Payments ends 40px to its right and 20px below it (0.2.0 kept
+        # Payments 120 × 55, and refused the box in it as not inside).
+        self.assertEqual((boxes["payments"]["w"], boxes["payments"]["h"]), (80 + 120 + 40 - 40, 90 + 55 + 20 - 40))
+        # Placed by la-view: under the name, and the box around it as large as that needs.
+        self.assertEqual((boxes["reserve-stock"]["x"], boxes["reserve-stock"]["y"]), (440, 80))
+        self.assertEqual((boxes["warehouse"]["w"], boxes["warehouse"]["h"]), (40 + 120 + 40, 40 + 55 + 20))
+
+    def test_sizes_a_placed_box_to_its_name(self):
+        self.assertEqual(place.fit("Payments"), (120, 55))
+        long = "Payment service provider integration gateway adapter"
+        w, h = place.fit(long)
+        shown, needed = geometry.name_lines(long, w, h)
+        self.assertEqual((w > 120, h, len(shown)), (True, 55, needed))
+        self.assertEqual(place.fit(long), (160, 55))
+        longer = ("Customer relationship management platform integration gateway adapter service for the online "
+                  "shop and its partners")
+        w, h = place.fit(longer)
+        shown, needed = geometry.name_lines(longer, w, h)
+        self.assertEqual((w, h > 55, len(shown)), (240, True, needed))  # as wide as it goes, then taller
+        self.assertEqual(place.fit(long, w=90, h=40), (90, 40))  # given, kept
+
+    def test_refuses_what_keeps_a_box_from_being_placed(self):
+        cases = {
+            "x without y": ({"a": {"label": "Web shop", "x": 40}},
+                            "box a: give both x and y, or neither for la-view to place the box"),
+            "a box placed by hand in a placed box": (
+                {"payments": {"label": "Payments"},
+                 "take": {"label": "Take payment", "x": 80, "y": 80, "parent": "payments"}},
+                "box take has x and y, and the box it is in, payments, has none: give payments x and y too, "
+                "or leave out take's"),
+            "a box too small for the boxes placed in it": (
+                {"payments": {"label": "Payments", "x": 40, "y": 40, "w": 120, "h": 55},
+                 "take": {"label": "Take payment", "parent": "payments"}},
+                "box payments is 120×55, and the boxes placed in it need 200×115: give it no w and h, or larger "
+                "ones"),
+        }
+        for name, (nodes, problem) in cases.items():
+            with self.subTest(name):
+                code, report, _, _ = self.add({"view": {"label": f"Test {name}"}, "nodes": nodes})
+                self.assertEqual(code, 1)
+                self.assertIn(problem, [p["message"] for p in report["problems"]])
+
+    def test_routes_a_line_around_a_box_in_its_way(self):
+        code, report, boxes, links = self.add({"view": {"label": "Around"}, "nodes": {
+            "web-shop": {"label": "Web shop", "x": 40, "y": 40}, "warehouse": {"label": "Warehouse", "x": 240, "y": 40},
+            "order": {"label": "Order", "x": 440, "y": 40}},
+            "links": [{"from": "web-shop", "to": "order", "type": "WriteAccess"}]})
+        self.assertEqual(code, 0, report["problems"])  # the straight line would run through Warehouse
+        route = links[0]["route"]
+        warehouse = geometry.box(boxes["warehouse"])
+        self.assertFalse(any(geometry.runs_through(p, q, warehouse) for p, q in zip(route, route[1:])), route)
+        self.assertEqual(len(route), 4, route)  # out of a side, past Warehouse, into Order: two bends
+
+    def test_routes_a_line_from_a_box_to_a_box_inside_it(self):
+        code, report, boxes, links = self.add({"view": {"label": "Inside"}, "nodes": {
+            "payments": {"label": "Payments", "x": 40, "y": 40, "w": 300, "h": 160},
+            "take-payment": {"label": "Take payment", "x": 80, "y": 100, "parent": "payments"}},
+            "links": [{"from": "payments", "to": "take-payment"}]})
+        # 0.2.0 refused it: "the boxes overlap; give points or bends".
+        self.assertEqual(code, 0, report["problems"])
+        route = links[0]["route"]
+        self.assertTrue(geometry.on_border(route[0], geometry.box(boxes["payments"])), route)
+        self.assertTrue(geometry.on_border(route[-1], geometry.box(boxes["take-payment"])), route)
+
+    def test_keeps_refusing_a_line_between_boxes_on_each_other(self):
+        code, report, _, _ = self.add({"view": {"label": "On each other"}, "nodes": {
+            "web-shop": {"label": "Web shop", "x": 40, "y": 40}, "order": {"label": "Order", "x": 100, "y": 60}},
+            "links": [{"from": "web-shop", "to": "order", "type": "WriteAccess"}]})
+        self.assertEqual(code, 1)
+        self.assertIn("link 1 (web-shop → order): the boxes overlap; give points or bends",
+                      [p["message"] for p in report["problems"]])
+
+    def test_spreads_lines_that_would_leave_a_box_at_one_point(self):
+        code, report, _, links = self.add({"view": {"label": "Spread"}, "nodes": {
+            "web-shop": {"label": "Web shop", "x": 40, "y": 140}, "order": {"label": "Order", "x": 300, "y": 40},
+            "warehouse": {"label": "Warehouse", "x": 300, "y": 240}},
+            "links": [{"from": "web-shop", "to": "order", "type": "WriteAccess"},
+                      {"from": "web-shop", "to": "warehouse", "type": "Flow"}]})
+        self.assertEqual(code, 0, report["problems"])
+        # The first keeps its Z; the second's Z would leave from the same point and run along it.
+        self.assertEqual(links[0]["route"], [[160, 167], [230, 167], [230, 67], [300, 67]])
+        self.assertNotEqual(links[1]["route"][0], links[0]["route"][0])
+        self.assertFalse([w for w in report["warnings"] if "same point" in w["message"]])
 
 
 class LookAndRepair(Work):
@@ -698,15 +980,23 @@ class LaGramGitSays(Work):
         self.assertIn("warnings 2 -> 3, info 0 -> 0, SPARQL-based rules 1 -> 2; listed: 1 new, 0 gone", out)
         warnings = out.split("\nwarnings:\n", 1)[1]
         self.assertIn("la-gram-git lists 1 finding the model did not have:", warnings)
-        self.assertIn("Element Stock of type am4:DataObject is not allowed in viewpoint am4vp:TechnologyViewpoint",
-                      warnings)
+        # Named with the entry it is about: here the view.
+        self.assertIn("view: info: Order data flow (Diagram) · Element Stock of type am4:DataObject is not allowed "
+                      "in viewpoint am4vp:TechnologyViewpoint", warnings)
         self.assertNotIn("has no owner", warnings)  # the model had it
         self.assertIn("la-gram-git counts 1 warning more than the model had", warnings)
 
     def test_refuses_a_failure_the_change_brings(self):
         code, out = self.add_with(check_output(failures=(BROKEN,)), after_code=1)
         self.assertEqual(code, 1, out)
-        self.assertIn("la-gram-git check fails on what the change adds:\n      " + BROKEN, out)
+        # On Order, which the two lines the change adds to it may make invalid, not the box that shows it.
+        self.assertIn("la-gram-git check fails on what the change adds:\n      link 2, link 3: " + BROKEN, out)
+        with open(os.path.join(self.outdir, "add-view-report.json"), encoding="utf-8") as f:
+            report = json.load(f)
+        self.assertEqual((report["outcome"], report["exit"]), ("refused", 1))
+        self.assertEqual(report["problems"], [{"entries": ["link 2", "link 3"], "message": BROKEN,
+                                               "by": "la-gram-git check", "severity": None, "focus": "Order",
+                                               "type": "Data Object", "shape": "https://example.org/shapes#Ends"}])
 
     def test_lets_a_model_fail_as_it_did(self):
         code, out = self.add_with(check_output(failures=(BROKEN,)), check_output(failures=(BROKEN,)), 1, 1)
@@ -737,6 +1027,13 @@ class WithLaGramGit(Work):
         self.assertEqual(code, 0, out)
         self.assertIn("la-gram-git check: passed", self.report())
         self.assertIn("la-gram-git findings, the model -> the result: ", self.report())
+        code, out = lagramgit.run(la_gram_git_installed(), ["check", self.model], cwd=self.dir)
+        self.assertEqual(code, 0, out)
+
+    def test_a_view_la_view_places_passes_la_gram_git_check(self):
+        code, out = self.run_add(self.spec(PLACED), write=True, fix=True)
+        self.assertEqual(code, 0, out)
+        self.assertIn("la-gram-git check: passed", self.report())
         code, out = lagramgit.run(la_gram_git_installed(), ["check", self.model], cwd=self.dir)
         self.assertEqual(code, 0, out)
 

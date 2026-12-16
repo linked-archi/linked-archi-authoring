@@ -7,7 +7,8 @@ before it adds, and refers to what is there by its name instead of adding it aga
 """
 import difflib
 
-from .elements import Contents, ElementTypes, key
+from .elements import ElementTypes
+from .names import Contents, key
 from .rdf import local
 
 

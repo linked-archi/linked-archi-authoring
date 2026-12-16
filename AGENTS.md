@@ -21,19 +21,19 @@
   parts of a line are named after it. A name that exists is never changed.
 - **The metamodel is data.** What a relationship class is written as comes from
   `assets/relationship-forms.json`, built from the ontologies by `tools/build_relationship_forms.py`,
-  and which element types a model may have from linked-archi-model's `assets/element-types.json`,
-  built by `tools/build_element_types.py`. `make forms` builds both: don't edit a table by hand,
-  and don't code a modelling language's rules.
+  and which element types a model may have, and the band each is drawn in, from
+  `assets/element-types.json`, built by `tools/build_element_types.py`. `make forms` builds
+  both: don't edit a table by hand, and don't code a modelling language's rules.
 - **Dry run first.** A command that changes a model writes to its work folder and reports; it
   changes the model only with `--write` or `--out`, and only when no check failed.
 - **A skill is self-contained.** Its runtime code and assets live in its own directory, so that
   installing it is a copy or a link. The only dependencies are Python with pyoxigraph and PyYAML,
   and la-gram-git from npm.
 - **What the skills share is one file in each.** `bootstrap.py`, `rdf.py`, `forms.py`,
-  `writer.py`, `lagramgit.py` and `provenance.py`, and `relationship-forms.json`, are the same
-  file in every skill that has them: change every copy, and a test fails while they differ. A
-  skill's name, command and version are in its package's `__init__.py`, so that a shared module
-  says nothing of one skill.
+  `writer.py`, `lagramgit.py`, `provenance.py`, `names.py`, `sources.py`, `findings.py` and
+  `elements.py`, and `relationship-forms.json` and `element-types.json`, are the same file in
+  every skill that has them: change every copy, and a test fails while they differ. A skill's name, command and
+  version are in its package's `__init__.py`, so that a shared module says nothing of one skill.
 - **`SKILL.md`** has only the frontmatter keys `tests/validate_skills.py` accepts, and its
   version matches `apm.yml`. Detail goes to `references/`, loaded when the task needs it.
 - **Invented data only.** Examples, tests and documentation use `example.org` and Acme. No real

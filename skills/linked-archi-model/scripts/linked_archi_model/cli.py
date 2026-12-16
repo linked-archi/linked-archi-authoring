@@ -2,14 +2,17 @@
 
   la-model new FILE --name NAME --outdir DIR [--namespace NS] [--prefix P] [--metamodel MM ...] [--agent IRI]
   la-model inventory MODEL [--find TEXT]
-  la-model add MODEL SPEC --outdir DIR [--write | --out FILE] [--agent IRI] [--no-fix]
+  la-model resolve MODEL [NAME ...] [--type TYPE] [--from FILE] [--json] [--limit N]
+  la-model add MODEL SPEC --outdir DIR [--write | --out FILE] [--agent IRI] [--no-fix] [--json]
   la-model doctor
 
 MODEL is a model file la-gram opens: TriG (.trig, la-gram's default) or Turtle (.ttl); N-Quads
 and N-Triples are read too. `add` is a dry run unless --write or --out is given; `new` writes a
 file that does not exist yet. Exit codes: 0 done, 1 problems found, 2 the command could not run.
+With --json, `add` and `resolve` print one JSON object, also when the command could not run.
 """
 import argparse
+import json
 import os
 import platform
 import sys
@@ -41,6 +44,15 @@ def _parser():
     p.add_argument("model")
     p.add_argument("--find", metavar="TEXT", help="only the elements whose name has these words or is close to it")
 
+    p = sub.add_parser("resolve", help="what names could mean in the model, before a spec is written")
+    p.add_argument("model")
+    p.add_argument("names", nargs="*", metavar="NAME", help="a name to look up; quote one with spaces")
+    p.add_argument("--type", metavar="TYPE", help="the element type the names given here are meant to have")
+    p.add_argument("--from", dest="from_file", metavar="FILE",
+                   help="names from a file: a list of names (or of name and type), a la-model spec or a la-view spec")
+    p.add_argument("--json", action="store_true", help="print one JSON object instead of text")
+    p.add_argument("--limit", type=int, default=5, metavar="N", help="matches shown for each name (default 5)")
+
     p = sub.add_parser("add", help="add elements and relationships from a spec (a dry run unless --write or --out)")
     p.add_argument("model")
     p.add_argument("spec", help="YAML or JSON: source, elements, relationships (references/spec-format.md)")
@@ -53,6 +65,8 @@ def _parser():
                         "what the edit adds is attributed to it")
     p.add_argument("--no-fix", action="store_true",
                    help="write without la-gram-git fix: valid RDF, not laid out as la-gram writes it")
+    p.add_argument("--json", action="store_true",
+                   help="print the report as one JSON object; it is saved as add-model-report.json either way")
 
     sub.add_parser("doctor", help="what this command runs with, and what it can find")
     return ap
@@ -70,11 +84,19 @@ def main(argv=None):
                              metamodels=a.metamodel, lang=a.lang, agent=a.agent, fix=not a.no_fix)
         if a.command == "add":
             from .add import add_content
-            return add_content(a.model, a.spec, a.outdir, write=a.write, out=a.out, fix=not a.no_fix, agent=a.agent)
+            return add_content(a.model, a.spec, a.outdir, write=a.write, out=a.out, fix=not a.no_fix, agent=a.agent,
+                               as_json=a.json)
+        if a.command == "resolve":
+            from .resolve import run
+            return run(ModelFile(a.model), a.names, a.type, a.from_file, as_json=a.json, limit=a.limit)
         if a.command == "inventory":
             from .inventory import inventory
             return inventory(ModelFile(a.model), find=a.find)
     except (ModelError, OSError) as e:
+        if getattr(a, "json", False):
+            # A program reading the output reads why too, in the form it reads a report.
+            print(json.dumps({"command": f"{COMMAND} {a.command}", "version": __version__, "exit": 2,
+                              "error": str(e)}, indent=2, ensure_ascii=False))
         print(f"ERROR: {e}", file=sys.stderr)
         return 2
     return 2

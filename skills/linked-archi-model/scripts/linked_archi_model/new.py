@@ -16,7 +16,8 @@ import uuid
 import pyoxigraph as ox
 
 from . import lagramgit, provenance
-from .elements import ElementTypes, key
+from .elements import ElementTypes
+from .names import key
 from .rdf import (ARCH, DCT, FORMATS, GRAPH_FORMATS, KNOWN_PREFIXES, PROV, RDF, SKOS, VANN, ModelError, check_iri,
                   ensure_namespace, literal, local, mint, nn, serialize)
 
