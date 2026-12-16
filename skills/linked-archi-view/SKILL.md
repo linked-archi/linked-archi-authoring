@@ -5,7 +5,7 @@ license: Apache-2.0
 compatibility: Needs Python 3.10 or newer with pyoxigraph 0.5 (RDF 1.2), PyYAML for YAML specs, and la-gram-git from npm (Node.js 20 or newer) to write a file in la-gram's form. Chrome or Chromium gives PNG previews, SVG otherwise. Reads and writes .trig and .ttl model files; nothing is fetched at run time except la-gram-git through npx.
 metadata:
   author: linked-archi
-  version: "0.4.0"
+  version: "0.4.1"
   homepage: https://meta.linked.archi
 allowed-tools: Read Bash(python3:*)
 ---
