@@ -9,6 +9,8 @@ publishes that text on GitHub when the version is tagged.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
 ### Added
 
 - `la-model resolve` says what names could mean in a model, before a spec is written. For each
@@ -129,6 +131,7 @@ The first release.
   class of the metamodels la-gram bundles, and the license of each namespace they come from,
   with the tool that builds it.
 
-[Unreleased]: https://github.com/linked-archi/linked-archi-authoring/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/linked-archi/linked-archi-authoring/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/linked-archi/linked-archi-authoring/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/linked-archi/linked-archi-authoring/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/linked-archi/linked-archi-authoring/releases/tag/v0.1.0

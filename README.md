@@ -62,7 +62,7 @@ name the entry of the spec each problem is about, and save their report as JSON 
 With [APM](https://microsoft.github.io/apm/), from the project that will use the skills:
 
 ```bash
-apm install linked-archi/linked-archi-authoring#v0.2.0
+apm install linked-archi/linked-archi-authoring#v0.3.0
 apm install /absolute/path/to/linked-archi-authoring   # a local clone
 ```
 
