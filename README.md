@@ -20,10 +20,12 @@ links:
 
 `la-view add` finds each element by name, routes the lines, checks the view, draws a PNG
 preview, and writes the model in la-gram's form: names in la-gram's layout, the file laid out
-by `la-gram-git fix`, compared triple by triple with the planned change, and checked by
-`la-gram-git check`. Until it is given `--write`, the model is not touched. A line whose
+by `la-gram-git fix`, compared triple by triple with the planned change, and validated by
+`la-gram-git check` as la-gram validates it; the report lists what that finds in the result and
+not in the model. Until it is given `--write`, the model is not touched. A line whose
 relationship does not exist yet can add it, marked `prov:wasDerivedFrom` the relationships it
-stands for.
+stands for and Proposed, for a person to approve. The edit is recorded as la-gram records its
+own, so la-gram shows what changed when, and with which tool.
 
 The same command draws any view to PNG (`render`), lists a model's views (`inventory`), checks
 a model's integrity (`check`), and repairs `rdf:reifies` left behind by a namespace change
@@ -36,9 +38,12 @@ written.
 With [APM](https://microsoft.github.io/apm/), from the project that will use the skill:
 
 ```bash
-apm install linked-archi/linked-archi-authoring
+apm install linked-archi/linked-archi-authoring#v0.1.0
 apm install /absolute/path/to/linked-archi-authoring   # a local clone
 ```
+
+The tag pins a release; without it, APM installs `main` as it is. The
+[CHANGELOG](CHANGELOG.md) says what each release changed.
 
 Or link the skill into an agent's skills folder from a clone:
 
@@ -50,8 +55,8 @@ The skill needs:
 
 - Python 3.10 or newer, with pyoxigraph 0.5 and PyYAML: `pip install pyoxigraph PyYAML`;
 - Node.js 20 or newer for [la-gram-git](https://www.npmjs.com/package/@linked.archi/la-gram-git):
-  `npm install --global @linked.archi/la-gram-git`, or nothing, and the skill runs it through
-  `npx`;
+  `npm install --global @linked.archi/la-gram-git@0`, or nothing, and the skill runs its 0.x
+  releases through `npx`;
 - Chrome or Chromium for PNG previews; without one, previews are SVG.
 
 `la-view doctor` shows what it found.

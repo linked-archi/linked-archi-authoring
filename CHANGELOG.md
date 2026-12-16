@@ -4,9 +4,14 @@ Notable changes to linked-archi-authoring. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+A release's section is its release notes: `make release-notes` prints it, and the release job
+publishes that text on GitHub when the version is tagged.
+
 ## [Unreleased]
 
-The first release will be 0.1.0.
+## [0.1.0] - 2026-12-16
+
+The first release.
 
 ### Added
 
@@ -14,16 +19,33 @@ The first release will be 0.1.0.
   - `add` draws a view into a model file from a short YAML or JSON spec: boxes, nesting, and
     lines with orthogonal routes, given or routed automatically. It is a dry run until
     `--write` or `--out`. It mints names in la-gram's layout, lays the file out with
-    `la-gram-git fix`, compares the result with the planned change triple by triple, runs
-    `la-gram-git check`, and draws a preview.
+    `la-gram-git fix`, and compares the result with the planned change triple by triple. It
+    runs `la-gram-git check` on the result and on the model: it refuses a failure the change
+    brings, and lists the findings the change adds, such as a box outside the view's viewpoint.
+    It draws a preview, also of a spec it refuses, with the boxes and lines at fault in red.
+    It warns of a name la-gram would cut short in its box, and of a drawing that starts far
+    from where la-gram opens a view; the preview wraps and cuts names as la-gram does.
   - `add` can fill an empty diagram of the same name, and can add the relationships a view
     needs, such as an application's access to data lifted from the functions assigned to
-    it, marked `prov:wasDerivedFrom` the relationships it stands for.
+    it by ArchiMate's derivation rule DR3, marked `prov:wasDerivedFrom` the relationships it
+    stands for. It takes as premises only relationships the model states, not a potential
+    derivation nothing confirms. Every relationship it adds is marked
+    `arch:approvalState arch:Proposed`, for a person to approve.
+  - `add` records its edit as la-gram records its own: each concept it changes gets
+    `dcterms:modified`, and `prov:wasGeneratedBy` an editing activity of `linked-archi-view`
+    at its version, so la-gram's provenance panel shows when it changed and with what.
+    `--agent IRI` names the agent that ran the skill in the record as well, and attributes to
+    it what the edit makes, the relationships and a new view (`prov:wasAttributedTo`), which
+    stays when la-gram replaces the record at a later edit.
   - `render` draws views to SVG and PNG from the RDF alone; `inventory` lists a model's
     views; `check` reports integrity errors and modelling warnings; `fix-reifies` makes each
     `rdf:reifies` name its relationship's own ends; `doctor` shows what the command runs
-    with.
+    with, and says when the la-gram-git it finds is not a 0.x release.
+  - Without la-gram-git installed, the command runs `@linked.archi/la-gram-git@0` through `npx`.
 - An invented example model (Acme online shop) and a view spec for it.
 - `relationship-forms.json`: the predicate and qualified-form property of each relationship
   class of the metamodels la-gram bundles, and the license of each namespace they come from,
   with the tool that builds it.
+
+[Unreleased]: https://github.com/linked-archi/linked-archi-authoring/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/linked-archi/linked-archi-authoring/releases/tag/v0.1.0

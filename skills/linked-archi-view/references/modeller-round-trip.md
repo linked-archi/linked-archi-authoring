@@ -6,7 +6,8 @@ it, such as this skill's. What goes wrong is the hand-off between them, rarely t
 ## After writing a view
 
 1. `git diff --stat`: new lines, and a few changed ones where a value joined a subject; nothing
-   else removed.
+   else removed. Relationships the view added are marked `arch:approvalState arch:Proposed`:
+   whoever reviews the change approves them (`arch:Approved`) or takes them out.
 2. `la-view check MODEL`: 0 errors. `la-gram-git check MODEL` passes, as `la-view add` checked.
 3. The user commits and pushes; an agent does neither unless asked. Then **confirm the push
    landed**:
@@ -33,7 +34,7 @@ touched for unrelated reasons. Merge by element, not by picking a side: la-gram-
 does that, with la-gram's own merge.
 
 ```bash
-npm install --global @linked.archi/la-gram-git
+npm install --global @linked.archi/la-gram-git@0
 la-gram-git init merge-driver      # once per clone; commit the .gitattributes it writes
 ```
 

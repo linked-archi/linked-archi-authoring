@@ -1,17 +1,31 @@
-"""A preview of a diagram drawn from the RDF alone: SVG, and PNG through headless Chrome or Chromium.
+"""A preview of a diagram: SVG, and PNG through headless Chrome or Chromium.
 
-Boxes at their stored bounds, lines along their stored routes, coloured by element and
-relationship type. It shows what the file says, not what la-gram shows: no notation, plain
-boxes. A line with no route is drawn straight between its boxes' centres, as la-gram
-draws it before anyone routes it.
+`render_view` draws a view from the RDF alone: boxes at their stored bounds, lines along their
+stored routes, coloured by element and relationship type. It shows what the file says, not
+what la-gram shows: no notation, plain boxes, though a name is wrapped and cut short as la-gram
+does it. A line with no route is drawn straight between its boxes' centres, as la-gram draws it
+before anyone routes it.
+
+The PNG is for an agent, which can look at a picture but gets an SVG as text. `draw` is the
+drawing itself; `add` uses it for a spec it refuses, with what is wrong in red.
 """
+import contextlib
 import html
 import os
 import re
 import shutil
+import struct
 import subprocess
+import zlib
 
+from .geometry import name_lines
 from .rdf import RDF, local
+
+FAULT = "#d62728"
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+# Some Chrome versions make the page shorter than the window they are given: the window is
+# taller than the drawing, and the PNG is cut to the drawing afterwards.
+WINDOW_PADDING = 140
 
 FILL = {
     "ApplicationComponent": "#b5e8ff", "ApplicationInterface": "#b5e8ff", "ApplicationCollaboration": "#b5e8ff",
@@ -83,20 +97,6 @@ def _marker(kind, colour, used):
     return f"url(#{mid})"
 
 
-def _wrap(text, width_px, char_px=6.3):
-    per = max(4, int(width_px // char_px))
-    lines, cur = [], ""
-    for w in text.split():
-        if cur and len(cur) + 1 + len(w) > per:
-            lines.append(cur)
-            cur = w
-        else:
-            cur = f"{cur} {w}".strip()
-    if cur:
-        lines.append(cur)
-    return lines or [""]
-
-
 def view_geometry(model, store, view_iri):
     """The boxes and lines of a view, read from `store`."""
     nodes = model.select(f"""SELECT ?n ?e ?x ?y ?w ?h ?parent ?label ?type WHERE {{
@@ -140,24 +140,6 @@ def render_view(model, store, view_iri, svg_path, png=True, title=None):
     """Write the view as SVG, and PNG when a browser is found; returns (svg path, png path or None)."""
     nodes, links = view_geometry(model, store, view_iri)
     by_iri = {n["n"]: n for n in nodes}
-    for lk in links:
-        if not lk["points"] and lk.get("sn") in by_iri and lk.get("tn") in by_iri:
-            s, t = by_iri[lk["sn"]], by_iri[lk["tn"]]
-            lk["points"] = [(float(s["x"]) + float(s["w"]) / 2, float(s["y"]) + float(s["h"]) / 2),
-                            (float(t["x"]) + float(t["w"]) / 2, float(t["y"]) + float(t["h"]) / 2)]
-    xs, ys = [], []
-    for n in nodes:
-        x, y, w, h = (float(n[k]) for k in "xywh")
-        xs += [x, x + w]
-        ys += [y, y + h]
-    for lk in links:
-        for x, y in lk["points"]:
-            xs.append(x)
-            ys.append(y)
-    if not xs:
-        xs, ys = [0, 400], [0, 200]
-    x0, y0, x1, y1 = min(xs) - 30, min(ys) - 50, max(xs) + 30, max(ys) + 30
-    width, height = int(x1 - x0), int(y1 - y0)
 
     def depth(n):
         d, p = 0, n.get("parent")
@@ -165,34 +147,72 @@ def render_view(model, store, view_iri, svg_path, png=True, title=None):
             d, p = d + 1, by_iri[p].get("parent")
         return d
 
+    def centre(n):
+        return float(n["x"]) + float(n["w"]) / 2, float(n["y"]) + float(n["h"]) / 2
+
+    boxes = [{"x": float(n["x"]), "y": float(n["y"]), "w": float(n["w"]), "h": float(n["h"]),
+              "label": n.get("label") or local(n["e"]), "kind": local(n["type"]) if n.get("type") else "?",
+              "depth": depth(n)} for n in nodes]
+    lines = []
+    for lk in links:
+        points = lk["points"]
+        if not points and lk.get("sn") in by_iri and lk.get("tn") in by_iri:
+            points = [centre(by_iri[lk["sn"]]), centre(by_iri[lk["tn"]])]
+        lines.append({"points": points, "kind": local(lk["type"]) if lk.get("type") else ""})
+    return draw(boxes, lines, svg_path, png=png, title=title)
+
+
+def draw(boxes, lines, svg_path, png=True, title=None, note=None):
+    """Draw boxes and lines as SVG, and PNG when a browser is found; returns (svg path, png path or None).
+
+    A box has x, y, w, h, label, kind (its class's local name) and depth (how deeply it is
+    nested: parents are drawn first); a line has points and kind. A box or line with `fault`
+    set is drawn in red, and so is `note`, under the title.
+    """
+    xs, ys = [], []
+    for b in boxes:
+        xs += [b["x"], b["x"] + b["w"]]
+        ys += [b["y"], b["y"] + b["h"]]
+    for ln in lines:
+        for x, y in ln["points"]:
+            xs.append(x)
+            ys.append(y)
+    if not xs:
+        xs, ys = [0, 400], [0, 200]
+    x0, y0, x1, y1 = min(xs) - 30, min(ys) - 50, max(xs) + 30, max(ys) + 30
+    width, height = int(x1 - x0), int(y1 - y0)
+
     used = {}
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
            f'viewBox="{x0} {y0} {width} {height}" font-family="Helvetica, Arial, sans-serif" font-size="11">',
            f'<rect x="{x0}" y="{y0}" width="{width}" height="{height}" fill="white"/>', "<!--DEFS-->"]
     if title:
         out.append(f'<text x="{x0 + 10}" y="{y0 + 22}" font-size="14" font-weight="bold">{html.escape(title)}</text>')
-    for n in sorted(nodes, key=depth):
-        x, y, w, h = (float(n[k]) for k in "xywh")
-        kind = local(n["type"]) if n.get("type") else "?"
-        fill = FILL.get(kind, "#eeeeee")
-        out.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{fill}" stroke="#1f6f9f"/>')
-        for k, line in enumerate(_wrap(n.get("label") or local(n["e"]), w - 10)[:3]):
+    if note:
+        out.append(f'<text x="{x0 + 10}" y="{y0 + 38}" fill="{FAULT}">{html.escape(note)}</text>')
+    for b in sorted(boxes, key=lambda b: b.get("depth", 0)):
+        x, y, w, h = b["x"], b["y"], b["w"], b["h"]
+        fill = FILL.get(b["kind"], "#eeeeee")
+        stroke = f'stroke="{FAULT}" stroke-width="2.5"' if b.get("fault") else 'stroke="#1f6f9f"'
+        out.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{fill}" {stroke}/>')
+        for k, line in enumerate(name_lines(b["label"], w, h)[0]):
             out.append(f'<text x="{x + 5}" y="{y + 14 + 13 * k}" font-weight="bold">{html.escape(line)}</text>')
         out.append(f'<text x="{x + w - 4}" y="{y + h - 4}" text-anchor="end" fill="#777" font-size="8">'
-                   f'{html.escape(kind)}</text>')
-    for lk in links:
-        if len(lk["points"]) < 2:
+                   f'{html.escape(b["kind"])}</text>')
+    for ln in lines:
+        if len(ln["points"]) < 2:
             continue
-        kind = local(lk["type"]) if lk.get("type") else ""
-        stroke, dash, start, end = EDGE.get(kind, ("#555555", None, None, None))
-        attrs = [f'stroke="{stroke}"', 'stroke-width="1.4"', 'fill="none"']
+        stroke, dash, start, end = EDGE.get(ln["kind"], ("#555555", None, None, None))
+        if ln.get("fault"):
+            stroke = FAULT
+        attrs = [f'stroke="{stroke}"', f'stroke-width="{2.2 if ln.get("fault") else 1.4}"', 'fill="none"']
         if dash:
             attrs.append(f'stroke-dasharray="{dash}"')
         if start:
             attrs.append(f'marker-start="{_marker(start, stroke, used)}"')
         if end:
             attrs.append(f'marker-end="{_marker(end, stroke, used)}"')
-        pts = " ".join(f"{x},{y}" for x, y in lk["points"])
+        pts = " ".join(f"{x},{y}" for x, y in ln["points"])
         out.append(f'<polyline points="{pts}" {" ".join(attrs)}/>')
     out.append("</svg>")
     out[out.index("<!--DEFS-->")] = "<defs>" + "".join(used.values()) + "</defs>"
@@ -206,13 +226,62 @@ def _screenshot(svg_path, width, height):
     if not exe:
         return None
     png_path = os.path.splitext(svg_path)[0] + ".png"
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(png_path)  # a PNG left from before is not this drawing
     try:
         subprocess.run([exe, "--headless=new", "--disable-gpu", "--no-sandbox", "--hide-scrollbars",
-                        f"--screenshot={os.path.abspath(png_path)}", f"--window-size={width},{height + 140}",
+                        f"--screenshot={os.path.abspath(png_path)}",
+                        f"--window-size={width},{height + WINDOW_PADDING}",
                         "file://" + os.path.abspath(svg_path)], capture_output=True, timeout=90)
     except (OSError, subprocess.TimeoutExpired):
         return None
-    return png_path if os.path.exists(png_path) else None
+    if not os.path.exists(png_path):
+        return None
+    crop_png(png_path, width, height)
+    return png_path
+
+
+def crop_png(path, width, height):
+    """Cut the PNG at `path` to its top rows, as many as the drawing's `height` is of its `width`.
+
+    A screenshot taken at a device scale has more pixels than the drawing; the proportion holds.
+    Only whole rows are dropped from the bottom, and a row's filter refers to nothing below it,
+    so the rows kept need no decoding. A file it cannot read is left as it is.
+    """
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+        if data[:8] != PNG_SIGNATURE:
+            return
+        chunks, pos = [], 8
+        while pos + 8 <= len(data):
+            size, kind = struct.unpack(">I4s", data[pos:pos + 8])
+            chunks.append((kind, data[pos + 8:pos + 8 + size]))
+            pos += 12 + size
+            if kind == b"IEND":
+                break
+        if not chunks or chunks[0][0] != b"IHDR":
+            return
+        w, h, depth, colour, _, _, interlace = struct.unpack(">IIBBBBB", chunks[0][1])
+        channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(colour)
+        keep = min(h, max(1, round(height * w / width)))
+        if interlace or not channels or keep >= h:
+            return
+        stride = 1 + (w * channels * depth + 7) // 8
+        rows = zlib.decompress(b"".join(body for kind, body in chunks if kind == b"IDAT"))[:keep * stride]
+        out, idat = [PNG_SIGNATURE], False
+        for kind, body in chunks:
+            if kind == b"IHDR":
+                body = struct.pack(">II", w, keep) + body[8:]
+            elif kind == b"IDAT":
+                if idat:
+                    continue
+                body, idat = zlib.compress(rows), True
+            out.append(struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body)))
+    except (OSError, ValueError, ArithmeticError, struct.error, zlib.error):
+        return
+    with open(path, "wb") as f:
+        f.write(b"".join(out))
 
 
 def slug(text):

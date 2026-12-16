@@ -47,3 +47,13 @@
 3. **Documentation.** The skill's `SKILL.md` and `references/` describe what the commands do;
    `README.md` stays short.
 4. **`CHANGELOG.md`**, under *Unreleased*, written for someone who installs the package.
+
+## Releasing
+
+1. `make bump TO=X.Y.Z` sets the version in `apm.yml`, in each `SKILL.md`, in each runtime package
+   and in the README's install line; a test fails while any of them disagrees.
+2. In `CHANGELOG.md`, *Unreleased* becomes `## [X.Y.Z] - YYYY-MM-DD`, and the links at its end
+   follow.
+3. Commit, push to `main`, and wait for CI. `make release-check` says whether the tree is ready.
+4. Tag the commit `vX.Y.Z` and push the tag. The release job checks the tag against `apm.yml` and
+   publishes the version's section of `CHANGELOG.md` as the release's notes.

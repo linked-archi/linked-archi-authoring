@@ -10,7 +10,7 @@ SKILLS_DIR ?= $(HOME)/.kiro/skills
 KERNEL  ?= ../../platform/linked-archi-kernel
 
 .PHONY: help check test test-quiet skills doctor install-local uninstall-local forms example \
-        version clean
+        version bump release-notes release-check clean
 
 help:
 	@echo "check           validate the skills and run the tests"
@@ -25,6 +25,9 @@ help:
 	@echo "                (KERNEL=path, default $(KERNEL))"
 	@echo "example         rebuild the example model, lay it out and check it with la-gram-git"
 	@echo "version         print the manifest version"
+	@echo "bump            set the version everywhere it is stated (TO=X.Y.Z)"
+	@echo "release-notes   print the CHANGELOG section of the manifest's version"
+	@echo "release-check   check that the tree is ready to be tagged as that version"
 	@echo "clean           remove caches and work folders"
 
 check: skills test-quiet
@@ -82,8 +85,50 @@ example:
 
 VERSION ?= $(shell $(PY) -c "import re,pathlib;m=re.search(r'^version:\s*(\S+)',pathlib.Path('apm.yml').read_text(),re.M);print(m.group(1).strip(chr(34)+chr(39)))")
 
+# Prints the version alone, for a caller that compares it with something: the release job
+# refuses a tag that disagrees with it.
 version:
 	@echo "$(VERSION)"
+
+# The version is stated beside apm.yml where it cannot be read from it: in each SKILL.md,
+# the only version an installed skill carries; in each runtime package, which records it in
+# the models it edits; and in the README's install line. TO, not VERSION: VERSION reads the
+# manifest, and a bump writes it.
+bump:
+	@test -n "$(TO)" || { echo "usage: make bump TO=X.Y.Z" >&2; exit 1; }
+	@$(PY) tests/version_sync.py --set "$(TO)"
+	@echo "  now write the CHANGELOG section for $(TO): release-notes needs it"
+
+# The CHANGELOG section of VERSION, which the release job publishes as the release's notes.
+release-notes:
+	@notes=$$(awk -v v="$(VERSION)" \
+	  '$$0 ~ "^## \\[" v "\\]" {found=1; next} \
+	   found && (/^## \[/ || /^\[[^]]+\]: /) {exit} \
+	   found {print}' CHANGELOG.md \
+	  | sed -e '/./,$$!d' \
+	  | awk 'NF{last=NR} {line[NR]=$$0} END{for(i=1;i<=last;i++) print line[i]}'); \
+	if [ -z "$$(printf '%s' "$$notes" | tr -d '[:space:]')" ]; then \
+	  echo "REFUSED: CHANGELOG.md has no section for $(VERSION)." >&2; \
+	  echo "  Add '## [$(VERSION)] - YYYY-MM-DD' with what changed, then retry." >&2; \
+	  exit 1; \
+	fi; \
+	printf '%s\n' "$$notes"
+
+# What a maintainer runs before tagging. It tags nothing and pushes nothing.
+release-check: check
+	@printf '\n'
+	@$(PY) tests/version_sync.py
+	@if [ -n "$$(git status --porcelain)" ]; then \
+	  echo "REFUSED: the working tree has changes. Commit them first:"; \
+	  git status --short | sed 's/^/    /'; exit 1; \
+	fi
+	@echo "  working tree clean"
+	@$(MAKE) --no-print-directory release-notes >/dev/null
+	@echo "  release notes: $$($(MAKE) --no-print-directory release-notes | wc -l | tr -d ' ') lines from CHANGELOG.md"
+	@printf 'Ready. Push the release commit to main and wait for CI, then tag it:\n'
+	@printf '  git tag -a v$(VERSION) -m "v$(VERSION)"\n'
+	@printf '  git push origin v$(VERSION)\n'
+	@printf 'The release job checks the tag against apm.yml and publishes the notes.\n'
 
 clean:
 	@find . -name __pycache__ -type d -prune -exec rm -rf {} +

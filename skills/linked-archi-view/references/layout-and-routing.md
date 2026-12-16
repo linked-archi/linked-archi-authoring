@@ -26,7 +26,8 @@ applications reading it → the data those write → the last consumers.
 | Between rows | 50–90px |
 | A hub many lines enter | a tall box across all rows |
 
-Use multiples of 5 or 10. Nested coordinates are absolute.
+Use multiples of 5 or 10. Nested coordinates are absolute. Start the drawing near (40, 40):
+la-gram opens a view at (0, 0), and `add` warns of a drawing that starts beyond 400 in x or y.
 
 ## 3. Placement that saves bends
 
@@ -64,8 +65,10 @@ fifteen lines.
 ## 5. Look at the preview
 
 Open the PNG before `--write`. Every arrow reads in the flow's direction (a read access points at
-the reader); names fit (a 120-wide box fits about 18 characters a line); nothing important is
-hidden behind a container.
+the reader); names fit (a 120 × 55 box holds three lines of about 15 characters beside its type's
+badge; `add` warns of a name la-gram would cut short, and the preview cuts it as la-gram does);
+nothing important is hidden behind a container. A run that stops at a problem draws the spec as it stands, the boxes
+and lines at fault in red.
 
 ## 6. Leave out
 

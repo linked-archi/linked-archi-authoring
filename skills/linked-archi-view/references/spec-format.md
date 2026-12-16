@@ -66,8 +66,10 @@ Every segment of a route is horizontal or vertical.
 | Value | Adds |
 |---|---|
 | `true` | a relationship of `type`, as la-gram writes one |
-| `{derivedFrom: auto}` | the same, lifted from the source's Assignment to a behaviour that has a relationship of the same type to the target: marked `prov:wasDerivedFrom` both, with a `skos:definition` saying so |
+| `{derivedFrom: auto}` | the same, derived by ArchiMate's DR3 from the source's Assignment to a behaviour that has a relationship of the same type to the target, both stated in the model: marked `prov:wasDerivedFrom` both, with a `skos:definition` naming the rule |
 | `{derivedFrom: [iri, …], definition: "…"}` | marked as derived from the relationships named |
 | `predicate: am4:accesses` | the plain predicate, for a type the metamodels la-gram bundles do not know |
 
+Each relationship added is marked `arch:approvalState arch:Proposed`, for a person to approve, and
+with `la-view add --agent IRI`, `prov:wasAttributedTo` that agent.
 [view-serialization.md](view-serialization.md) shows what each of these writes.

@@ -1,6 +1,6 @@
 """la-view: add a view to a Linked.Archi model file as la-gram writes it, and look at what is there.
 
-  la-view add MODEL SPEC --outdir DIR [--write | --out FILE] [--no-fix] [--no-png]
+  la-view add MODEL SPEC --outdir DIR [--write | --out FILE] [--agent IRI] [--no-fix] [--no-png]
   la-view render MODEL --outdir DIR (--label NAME | --view IRI | --all) [--no-png]
   la-view inventory MODEL
   la-view check MODEL [-o REPORT.md] [--max N]
@@ -32,6 +32,9 @@ def _parser():
     w = p.add_mutually_exclusive_group()
     w.add_argument("--write", action="store_true", help="write the result over MODEL")
     w.add_argument("--out", help="write the result to this file instead")
+    p.add_argument("--agent", metavar="IRI",
+                   help="the agent that runs the skill: named beside it in the record of the edit, and "
+                        "what the edit makes is attributed to it")
     p.add_argument("--no-fix", action="store_true",
                    help="write without la-gram-git fix: valid RDF, not laid out as la-gram writes it")
     p.add_argument("--no-png", action="store_true", help="SVG preview only")
@@ -73,7 +76,8 @@ def main(argv=None):
     try:
         if a.command == "add":
             from .add import add_view
-            return add_view(a.model, a.spec, a.outdir, write=a.write, out=a.out, fix=not a.no_fix, png=not a.no_png)
+            return add_view(a.model, a.spec, a.outdir, write=a.write, out=a.out, fix=not a.no_fix, png=not a.no_png,
+                            agent=a.agent)
         model = ModelFile(a.model)
         if a.command == "render":
             return _render(model, a)
@@ -164,6 +168,8 @@ def doctor():
     else:
         found = lagramgit.version(command) if how != "npx" else None
         print(f"la-gram-git via {how}: {' '.join(command)}" + (f" ({found})" if found else ""))
+        if found and not found.startswith(lagramgit.MAJOR + "."):
+            print(f"  this skill reads la-gram-git {lagramgit.MAJOR}.x; install {lagramgit.NPX_PACKAGE}")
     print(f"browser for PNG previews: {render.chrome() or 'none found (SVG only); set CHROME'}")
     print(f"skill directory: {os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))}")
     return 0

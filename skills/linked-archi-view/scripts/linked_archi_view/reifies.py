@@ -22,6 +22,7 @@ MISMATCH = """SELECT ?r ?s ?p ?o ?src ?tgt WHERE { ?r rdf:reifies <<( ?s ?p ?o )
 
 def fix_reifies(model, outdir, write=False, out=None, fix=True):
     os.makedirs(outdir, exist_ok=True)
+    writer.clear(model, outdir)
     rows = model.select(MISMATCH)
     report, problems, warnings = [f"mismatched rdf:reifies: {len(rows)}"], [], []
     if not rows:

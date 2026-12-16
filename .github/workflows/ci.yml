@@ -1,0 +1,78 @@
+# CI checks the committed Agent Skills as they are. There is no build step: installing the
+# package copies the skill directories unchanged, so the committed tree is what is tested.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The oldest Python and Node.js the skill says it runs on, and newer ones. The floor is
+  # where a claim of "3.10 or newer" breaks, so it is tested and not only the newest.
+  test:
+    name: tests (python ${{ matrix.python }}, node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python: '3.10'
+            node: '20'
+          - python: '3.14'
+            node: '22'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+      # The ranges the skill itself names when it finds no pyoxigraph.
+      - run: python -m pip install --quiet 'pyoxigraph>=0.5,<0.6' 'PyYAML>=6'
+      # From npm, as someone who installs the package has it. The tests that write a file
+      # and check it with la-gram-git skip when it is missing, so its absence fails here
+      # and does not pass as a shorter run.
+      - run: npm install --global @linked.archi/la-gram-git@0
+      - run: la-gram-git --version
+      - run: make doctor
+      - run: make check
+
+  # A tag v* that passed the tests becomes a GitHub release, its notes the CHANGELOG's section
+  # for the version. Nothing is attached: APM installs the package from the tag itself.
+  release:
+    name: release
+    needs: [test]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    # Raised for this job alone: publishing is the one step that writes.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # A tag that disagrees with the manifest would publish one version's name with another's
+      # notes, and a tag someone has fetched cannot be taken back.
+      - name: the tag agrees with apm.yml
+        run: |
+          declared="v$(make -s version)"
+          if [ "$declared" != "$GITHUB_REF_NAME" ]; then
+            echo "REFUSED: the tag is $GITHUB_REF_NAME, but apm.yml declares $declared" >&2
+            exit 1
+          fi
+      # The same command a maintainer runs before tagging; a version with no section fails here.
+      - run: make -s release-notes > release-notes.md && cat release-notes.md
+      # --verify-tag refuses to make a tag if the one pushed is gone.
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file release-notes.md --verify-tag

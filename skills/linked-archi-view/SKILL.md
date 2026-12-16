@@ -14,7 +14,7 @@ allowed-tools: Read Bash(python3:*)
 
 Turn a question about the model into a diagram in the model file, safely: dry run, preview,
 checks, then write. The file comes out as la-gram's *Save* writes it, so `git diff` shows the
-view and nothing else, and la-gram opens it.
+view and the record of the edit, as la-gram keeps one, and nothing else; la-gram opens it.
 
 ## Invocation and companions
 
@@ -31,9 +31,10 @@ Never search the filesystem for skills, scripts or model files, and never search
 `$HOME`. Work on the model file the user names; if the command cannot be resolved, report the
 missing piece and stop.
 
-`la-gram-git` is resolved by `$LA_GRAM_GIT` (a command, e.g. `node /path/la-gram-git.js`), then
-`la-gram-git` on `PATH`, then `npx --yes @linked.archi/la-gram-git` (network on first use; set
-`LA_GRAM_GIT_NPX=0` to forbid it). Without it, `add` refuses to write unless given `--no-fix`.
+`la-gram-git` is resolved by `$LA_GRAM_GIT` (a command, e.g. `node /path/la-gram-git.js`; a relative
+path is taken from where `la-view` runs), then
+`la-gram-git` on `PATH`, then `npx --yes @linked.archi/la-gram-git@0`, the release the skill reads
+(network on first use; set `LA_GRAM_GIT_NPX=0` to forbid it). Without it, `add` refuses to write unless given `--no-fix`.
 
 Optional companion: `linked-archi-query` (the linked-archi-apm package) to decide what a view
 shows with tested questions over the model.
@@ -52,7 +53,7 @@ diagrams, and deciding what a relationship type means.
 
 | Command | Does |
 |---|---|
-| `la-view add MODEL SPEC --outdir DIR [--write \| --out F]` | resolve, route, check, write, verify, preview. A dry run unless `--write` or `--out` |
+| `la-view add MODEL SPEC --outdir DIR [--write \| --out F] [--agent IRI]` | resolve, route, check, write, verify, preview, record the edit. A dry run unless `--write` or `--out` |
 | `la-view render MODEL --outdir DIR (--label L \| --view IRI \| --all)` | SVG and PNG of views, from the RDF alone |
 | `la-view inventory MODEL` | every view: kind, viewpoint, boxes, lines, members |
 | `la-view check MODEL [-o REPORT.md]` | integrity errors and modelling warnings |
@@ -75,8 +76,10 @@ show. Run `la-view inventory MODEL` too: it shows whether a suitable empty diagr
   that breaks its viewpoint, and say why.
 - **Relationships:** every line is a relationship of the model. When the picture needs one that
   does not exist — application-level access where only the application's functions access the
-  data — use `create: {derivedFrom: auto}`, and tell the user the model changes, not only a view
-  ([view-serialization.md](references/view-serialization.md), *Relationships a view adds*).
+  data — use `create: {derivedFrom: auto}` (ArchiMate's DR3, from relationships the model
+  states), and tell the user the model changes, not only a view
+  ([view-serialization.md](references/view-serialization.md), *Relationships a view adds*). Every
+  relationship `create` adds is marked `arch:approvalState arch:Proposed`: a person approves it.
 - **Nesting:** nest only where a structural relationship exists (a function in its component).
 - **One placement:** la-gram draws an element once in a view, and a relationship once.
 
@@ -93,9 +96,18 @@ runs against [an example model](assets/examples/acme-shop.trig). Lay the boxes o
 python3 <skill>/scripts/la-view add MODEL.trig .cache/view-work/spec.yaml --outdir .cache/view-work
 ```
 
-Read the report, open the PNG. Fix every **problem**: nothing is written while one remains.
-Treat warnings as decisions (relationships alike, nesting without a relationship, a parent's
-name space). Keep crossings low. Repeat.
+Read the report, open the PNG. Fix every **problem**: nothing is written while one remains,
+and the PNG then shows the spec as it stands, the boxes and lines at fault in red. Treat
+warnings as decisions: relationships alike, nesting without a relationship, a parent's name
+space, a name la-gram would cut short, a drawing far from where la-gram opens a view, and what
+la-gram's validation finds in the result that the model did not have, such as a box outside the
+view's viewpoint. Keep crossings low. Repeat.
+
+- **Fix the spec, not the model.** What the view brings, fix in the spec: drop the viewpoint,
+  move or resize a box. What la-gram's validation advises is for the person who reviews the
+  model: never change the model to make advice go away. Name what is left to the user.
+- **Change only what a problem names, twice at most.** After two attempts at the same problem,
+  stop and report it, with what was tried.
 
 ### 5. Write and verify
 
@@ -106,7 +118,18 @@ python3 <skill>/scripts/la-view check MODEL.trig
 ```
 
 The report must say `unexpected removals 0; unexpected additions 0; missing 0`, every view check
-0, and `la-gram-git check: passed` (or, for a model that failed it before, no new finding).
+0, and `la-gram-git check: passed` (or, for a model that failed it before, no new failure).
+`la-gram-git check` validates the file as la-gram does, with the SHACL shapes of the model's
+metamodels; its findings line counts what it reports without failing, before and after. A view
+without a viewpoint adds one warning, which la-gram-git counts without naming.
+`add` records the edit as la-gram records its own: each concept it changes gets `dcterms:modified`
+and `prov:wasGeneratedBy` an activity of `linked-archi-view` at its version, so la-gram's
+provenance panel shows when it changed and with what ([view-serialization.md](references/view-serialization.md),
+*The record of an edit*). la-gram's next edit of the concept replaces the record; Git keeps the history.
+If the model's repository names an IRI for you (in its `AGENTS.md`, say), pass it as `--agent IRI`:
+the record names it beside the skill, and what the edit makes, the view and the relationships, is
+attributed to it (`prov:wasAttributedTo`), which stays when la-gram replaces the record. Never make
+one up.
 Delete the spec with the work directory: once someone moves a box in la-gram a saved spec is
 stale, and the model's RDF is the only record of the view.
 
@@ -138,7 +161,7 @@ Added "<view name>" to <model file> (<n> boxes, <m> lines<, k relationships adde
 <what it shows: a short flow sketch or table>
 
 <left out on purpose, and why>
-<model changes beyond the view: relationships added, how they are marked, caveats>
+<model changes beyond the view: relationships added, marked Proposed, what they derive from, caveats>
 <verified: the report's triples line, the checks, la-gram-git check, the preview looked at;
  not verified: opening it in la-gram>
 <next step: commit, push, reload in la-gram — not done unless asked>
@@ -150,7 +173,10 @@ Added "<view name>" to <model file> (<n> boxes, <m> lines<, k relationships adde
 - [ ] The viewpoint fits every box, or none is set
 - [ ] The preview was looked at; no problems left; crossings kept low
 - [ ] Report: `unexpected removals 0; unexpected additions 0; missing 0`; every view check 0
-- [ ] `la-gram-git check: passed`, or no finding the model did not have
+- [ ] `la-gram-git check: passed`, or no failure the model did not have
+- [ ] Each finding la-gram-git lists that the model did not have is fixed in the spec, or named
+      to the user; nothing in the model was changed to make advice go away
+- [ ] No problem worked on more than twice; one left is reported with what was tried
 - [ ] `la-view check`: 0 errors after the write
-- [ ] Relationships added are named to the user, with their caveats
+- [ ] Relationships added are named to the user as Proposed, with their caveats
 - [ ] The spec only in the work directory, and the directory deleted

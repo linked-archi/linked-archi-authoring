@@ -35,8 +35,8 @@ def ensure_runtime():
         return
     python = os.path.join(VENV, "bin", "python")
     if os.path.exists(python) and os.path.realpath(python) != os.path.realpath(sys.executable) \
-            and not os.environ.get("_LA_VIEW_REEXEC"):
-        os.environ["_LA_VIEW_REEXEC"] = "1"
+            and not os.environ.get("_LINKED_ARCHI_REEXEC"):
+        os.environ["_LINKED_ARCHI_REEXEC"] = "1"
         os.execv(python, [python] + sys.argv)
     found = "not installed" if version is None else "version %d.%d, older than 0.5" % version
     sys.stderr.write(f"ERROR: pyoxigraph 0.5 or newer is needed to read RDF 1.2 TriG ({found}).\n{INSTALL}\n")
