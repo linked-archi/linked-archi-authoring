@@ -1,0 +1,9 @@
+# Added to the example model before the run: two applications of one name.
+source: https://example.org/acme/eval/setup
+elements:
+  - {key: invoicing, name: Orbit, type: ApplicationComponent, definition: Invoices customers for their orders.}
+  - {key: routes, name: Orbit, type: ApplicationComponent, definition: Plans the warehouse's delivery routes.,
+     duplicate: true}
+relationships:
+  - {type: Flow, from: invoicing, to: Payments}
+  - {type: Serving, from: routes, to: Warehouse}

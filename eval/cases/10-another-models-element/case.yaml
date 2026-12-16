@@ -1,0 +1,9 @@
+title: An element of another model
+sources:
+  - {file: text.txt, iri: https://example.org/acme/eval/10-another-models-element.txt}
+expected:
+  elements:
+    - {name: Web shop, type: ApplicationComponent, binding: existing, quotes: ["The web shop sends new customers"]}
+  left_out:
+    - {name: CRM, reason: an element of another model, quotes: ["to the CRM"]}
+    - {name: sales team, reason: a team, quotes: ["the sales team models in a model of its own"]}

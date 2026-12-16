@@ -1,0 +1,289 @@
+"""The register checked against the model: `la-model register check`.
+
+Before a spec exists, what `la-model add` would refuse is found on the register: a type of no
+metamodel the model conforms to, a binding to an element the model does not have or of another
+type, two entries of one type and name, a quote that is not where its selector says. What is
+still to decide is listed apart, as open: an entry not bound, entries possibly the same, a quote
+not located, lines no one accounted for, a relationship the model has already. `register spec`
+writes nothing while either list has an item.
+"""
+import json
+import os
+
+from . import COMMAND, __version__
+from .add import _a, _folder
+from .elements import ElementTypes, namespace, resolve
+from .findings import Finding, at
+from .forms import Forms, model_relationship_types, resolve_type
+from .names import Contents, key
+from .rdf import ModelError, local
+from .register import (BIND, KINDS, _evidence_problem, _problems, as_json_list, at_selector, coverage,
+                       coverage_lines, decided, show_ranges, validate, where)
+
+
+class Checked:
+    """What `check` found, and what it worked out on the way, for `review`, `bind` and `spec`."""
+
+    def __init__(self):
+        self.problems, self.open, self.warnings = [], [], []
+        self.types = {}  # entry id -> the class its type means
+        self.iris = {}  # entry id -> the IRI of the model's element or relationship it is bound to
+        self.in_model = {}  # relationship entry id -> the model's relationships of its type between its ends
+        self.duplicates = set()  # ids of new entries the model has one of that type and name or ends of
+        self.coverage, self.counts = [], {}
+
+    @property
+    def ready(self):
+        return not self.problems and not self.open
+
+
+def check(model, reg, table=None, forms=None, contents=None):
+    """Check the register against the model; returns a Checked."""
+    table, forms, contents = table or ElementTypes(), forms or Forms(), contents or Contents(model)
+    out, c = Checked(), model.compact
+    problems, broken = validate(reg)
+    out.problems += problems
+    if isinstance(reg.data.get("model"), str) and reg.data["model"] != model.model_iri:
+        out.problems.append(Finding(f"model: the register is for {reg.data['model']}, and "
+                                    f"{os.path.basename(model.path)} is the model {model.model_iri}"))
+        return out
+    entries = {e["id"]: e for e in reg.entries if isinstance(e.get("id"), str)}
+    ok = {eid: e for eid, e in entries.items() if eid not in broken and e.get("kind") in KINDS}
+    spaces, used_types = table.spaces(model), set(model_relationship_types(model))
+
+    def problem(e, text):
+        out.problems.append(at(where(e), text))
+
+    def to_open(e, text):
+        out.open.append(at(where(e), text))
+
+    def to_decide(finding):
+        finding.what = "decide"  # a question the review sheet asks: not repeated in its list of what is open
+        out.open.append(finding)
+
+    # -- elements
+    for eid, e in ok.items():
+        if e["kind"] != "element" or decided(e) == "left-out":
+            continue
+        state, binding = decided(e), e.get("binding") or {}
+        type_iri, why, warning = resolve(model, table, contents, e["type"])
+        if why:
+            problem(e, f"type: {why}")
+        else:
+            out.types[eid] = type_iri
+            if warning:
+                out.warnings.append(at(where(e), warning))
+        for considered in e.get("types_considered") or []:
+            # A type the person is shown as possible must be one the model could have.
+            _, why, _ = resolve(model, table, contents, considered)
+            if why:
+                problem(e, f"types_considered: {why}")
+        if e.get("folder") is not None and state != "existing":
+            _, why = _folder(model, e["folder"])
+            if why:
+                problem(e, why)
+        if state == "existing":
+            try:
+                iri = model.expand(binding["iri"])
+            except ModelError as ex:
+                problem(e, f"binding: {ex}")
+                continue
+            found = contents.by_iri.get(iri)
+            if found is None:
+                problem(e, f"bound to {binding['iri']}, which is no element of the model")
+            elif type_iri and found["type"] != type_iri:
+                problem(e, f"bound to {found['label']!r} ({c(iri)}), {_a(table.label(found['type']))}, and the entry "
+                           f"says {table.label(type_iri)}: bind it again, which takes the element's type, or bind another")
+            else:
+                out.iris[eid] = iri
+        elif state == "new":
+            same = [x for x in contents.elements if x["type"] == type_iri and key(x["label"]) == key(e["name"])]
+            if type_iri and same:
+                out.duplicates.add(eid)
+                out.warnings.append(at(where(e), f"new, and the model has {_a(table.label(type_iri))} of that name, "
+                                                  f"{c(same[0]['iri'])}: there will be two"))
+        else:
+            to_decide(at(where(e), "not decided: an element of the model, new, or left out"))
+
+    # Two entries of one type and name are one thing, or two that need names apart.
+    marked = {(a, b) for a, e in ok.items() for b in e.get("possibly_same_as") or []}
+    groups = {}
+    for eid, e in ok.items():
+        if eid in out.types and e["kind"] == "element":
+            groups.setdefault((out.types[eid], key(e["name"])), []).append(eid)
+    for (type_iri, _), ids in groups.items():
+        unmarked = [b for b in ids[1:] if (ids[0], b) not in marked and (b, ids[0]) not in marked]
+        if unmarked:
+            out.problems.append(Finding(f"{' and '.join(ids)}: each is {_a(table.label(type_iri))} named "
+                                        f"{entries[ids[0]]['name']!r}: make them one ({BIND} {ids[0]} --same "
+                                        f"{unmarked[0]}), or name them apart", ids))
+    bound = {}
+    for eid, iri in out.iris.items():
+        if entries[eid]["kind"] == "element":
+            bound.setdefault(iri, []).append(eid)
+    for iri, ids in bound.items():
+        if len(ids) > 1:
+            out.open.append(Finding(f"{' and '.join(ids)} are bound to one element, {contents.label(iri)!r} ({c(iri)}): "
+                                    f"make them one ({BIND} {ids[0]} --same {ids[1]})", ids))
+    for a, b in sorted({tuple(sorted(p)) for p in marked if p[0] in ok and p[1] in ok}):
+        to_decide(Finding(f"{a} and {b} may be one thing: say so ({BIND} {a} --same {b}) or not "
+                          f"({BIND} {a} --not-same {b})", [a, b]))
+
+    # -- relationships
+    seen = {}
+    for eid, e in ok.items():
+        if e["kind"] != "relationship" or decided(e) == "left-out":
+            continue
+        state, binding = decided(e), e.get("binding") or {}
+        try:
+            rtype, why = resolve_type(model, forms, e["type"])
+        except ModelError as ex:
+            rtype, why = None, str(ex)
+        if not why and namespace(rtype) in table.known and namespace(rtype) not in spaces and rtype not in used_types:
+            why = (f"{c(rtype)} is a relationship type of {', '.join(table.metamodels_of(rtype))}, which the model "
+                   f"does not conform to (it conforms to {table.conforms_to(model)})")
+        if why:
+            problem(e, f"type: {why}")
+            continue
+        out.types[eid] = rtype
+        ends = [ok.get(e["from"]), ok.get(e["to"])]
+        if None in ends:
+            continue
+        same_key = (rtype, e["from"], e["to"])
+        if same_key in seen:
+            out.problems.append(Finding(f"{seen[same_key]} and {eid} are one {local(rtype)} from {e['from']} to "
+                                        f"{e['to']}: make them one ({BIND} {seen[same_key]} --same {eid})",
+                                        [seen[same_key], eid]))
+        seen.setdefault(same_key, eid)
+        out_ends = [d["id"] for d in ends if decided(d) == "left-out"]
+        if out_ends:
+            to_open(e, f"its end {out_ends[0]} is left out: leave this out too ({BIND} {eid} --left-out WHY), "
+                       f"or bind {out_ends[0]} again")
+            continue
+        iris = [out.iris.get(d["id"]) if decided(d) == "existing" else None for d in ends]
+        if None in iris:
+            if state == "existing":
+                problem(e, "bound to a relationship of the model, and its ends are not both elements of the model")
+            continue
+        same = [r["iri"] for r in contents.relationships
+                if r["type"] == rtype and (r["source"], r["target"]) == tuple(iris)]
+        out.in_model[eid] = same
+        if state == "existing":
+            try:
+                iri = model.expand(binding["iri"])
+            except ModelError as ex:
+                problem(e, f"binding: {ex}")
+                continue
+            if iri in same:
+                out.iris[eid] = iri
+            else:
+                problem(e, f"bound to {binding['iri']}, which is no {local(rtype)} of the model from "
+                           f"{contents.label(iris[0])!r} to {contents.label(iris[1])!r}")
+        elif same and state == "new":
+            out.duplicates.add(eid)
+            out.warnings.append(at(where(e), f"new, and the model has this {local(rtype)} already, {c(same[0])}: "
+                                              "there will be two"))
+        elif same:
+            to_decide(at(where(e), f"the model has this {local(rtype)} already, {c(same[0])}: accept it ({BIND} "
+                                   f"{eid} --existing {c(same[0])}, or --exact for every such match), or say it is "
+                                   "another (--new)"))
+
+    # -- quotes, where their selectors say
+    source_ids = {s.get("id") for s in reg.sources}
+    quotes = located = 0
+    for eid, e in entries.items():
+        for i, ev in enumerate(e.get("evidence") or [] if isinstance(e.get("evidence"), list) else [], 1):
+            if not isinstance(ev, dict) or _evidence_problem(ev, source_ids):
+                continue
+            quotes += 1
+            src = reg.source(ev["source"])
+            doc = reg.readable(src)
+            if doc is None:
+                continue
+            if "selector" not in ev:
+                out.open.append(at(where(e), f"quote {i} is not located: register locate"))
+                continue
+            why = at_selector(doc, ev)
+            if why:
+                out.problems.append(at(where(e), f"quote {i}: {why}; register locate places a quote given by lines"))
+            else:
+                located += 1
+
+    # -- the sources' lines
+    out.coverage = coverage(reg)
+    for row in out.coverage:
+        if row["not_covered"]:
+            out.open.append(Finding(
+                f"source {row['source']} ({row['file']}): lines {show_ranges(row['not_covered'])} are not accounted "
+                "for: quote them in an entry, or mark them in its coverage as no-record, omitted (with a reason) or "
+                "unresolved", [f"source {row['source']}"]))
+
+    for n, v in enumerate(reg.views, 1):
+        for ref in v.get("entries") or [] if isinstance(v.get("entries"), list) else []:
+            e = ok.get(ref)
+            if e is not None and decided(e) == "left-out":
+                out.warnings.append(at(f"view {n} ({v.get('name')})", f"{ref} is left out: the view will not show it"))
+
+    def states(kind):
+        counted = {}
+        for e in ok.values():
+            if e["kind"] == kind:
+                state = decided(e)
+                if kind == "relationship" and state == "unresolved":
+                    # Not answered: new once its ends are decided, unless the model has it; till then, not known.
+                    ends = [ok.get(e.get("from")), ok.get(e.get("to"))]
+                    state = ("existing in the model" if out.in_model.get(e["id"]) else
+                             "new" if all(d is not None and decided(d) in ("existing", "new") for d in ends) else
+                             "with ends to decide")
+                counted[state] = counted.get(state, 0) + 1
+        return counted
+
+    out.counts = {"elements": states("element"), "relationships": states("relationship"),
+                  "left_out": sum(1 for e in ok.values() if e["kind"] == "left-out"), "quotes": quotes,
+                  "located": located, "views": len(reg.views)}
+    return out
+
+
+def summary(checked):
+    """The counts as a line of a report."""
+    k = checked.counts
+
+    def part(name, counted):
+        total = sum(counted.values())
+        inner = ", ".join(f"{n} {s.replace('unresolved', 'to decide')}" for s, n in sorted(counted.items()))
+        return f"{total} {name}{'s' if total != 1 else ''}" + (f" ({inner})" if inner else "")
+    return (f"{part('element', k['elements'])}, {part('relationship', k['relationships'])}, {k['left_out']} left out; "
+            f"{k['quotes']} quotes, {k['located']} located; {k['views']} view{'s' if k['views'] != 1 else ''}")
+
+
+def run(model, reg, as_json=False):
+    """`register check`: prints the report; returns the exit code (1 when a problem is found; open items are not)."""
+    checked = check(model, reg)
+    code = 1 if checked.problems else 0
+    if as_json:
+        print(json.dumps({"command": f"{COMMAND} register check", "version": __version__, "register": reg.path,
+                          "model": model.model_iri, "exit": code, "ready": checked.ready, "counts": checked.counts,
+                          "coverage": checked.coverage, "problems": as_json_list(checked.problems),
+                          "open": as_json_list(checked.open), "warnings": as_json_list(checked.warnings)},
+                         indent=2, ensure_ascii=False))
+        return code
+    report(model, reg, checked)
+    return code
+
+
+def report(model, reg, checked):
+    print(f"register: {reg.path}, for {model.label(model.model_iri)} ({os.path.basename(model.path)})")
+    if checked.counts:
+        print(f"entries: {summary(checked)}")
+    if checked.coverage:
+        print("coverage of the sources' lines:")
+        print("\n".join(coverage_lines(checked.coverage)))
+    _problems(checked.warnings, "warnings")
+    _problems(checked.open, "open, to decide before register spec")
+    _problems(checked.problems, "problems")
+    if checked.ready:
+        print("ready for register spec")
+    else:
+        print(f"not ready for register spec: {len(checked.open)} open, {len(checked.problems)} "
+              f"problem{'s' if len(checked.problems) != 1 else ''}")
+

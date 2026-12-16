@@ -1,0 +1,13 @@
+title: A correction
+sources:
+  - {file: text.txt, iri: https://example.org/acme/eval/03-a-correction.txt}
+expected:
+  elements:
+    - {name: Web shop, type: ApplicationComponent, binding: existing,
+       quotes: ["The web shop asks the warehouse system what is in stock."]}
+    - {name: Stock service, type: ApplicationComponent, binding: new,
+       quotes: ["not the warehouse system: the stock service", "The stock service is a new application"]}
+  relationships:
+    - {type: Serving, from: Stock service, to: Web shop, quotes: ["it answers the web shop's stock questions"]}
+  left_out:
+    - {name: warehouse system, reason: "corrected: the stock service is meant", quotes: ["Sorry, not the warehouse system"]}

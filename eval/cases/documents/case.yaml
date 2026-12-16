@@ -1,0 +1,49 @@
+title: Two decision records and a design note
+sources:
+  - {file: adr-0012-order-events.md, iri: https://example.org/acme/decisions/ADR-0012.md}
+  - {file: adr-0013-stock-service.md, iri: https://example.org/acme/decisions/ADR-0013.md}
+  - {file: note-order-notifications.md, iri: https://example.org/acme/notes/2026-12-16-order-notifications.md}
+expected:
+  elements:
+    - {name: Web shop, type: ApplicationComponent, binding: existing,
+       quotes: [{source: s1, quote: "The web shop takes an order in one request"}]}
+    - {name: Payments, type: ApplicationComponent, binding: existing,
+       quotes: [{source: s1, quote: "calls Payments to take the"}]}
+    - {name: Warehouse, names: [Warehouse application], type: ApplicationComponent, binding: existing,
+       quotes: [{source: s1, quote: "calls the Warehouse to reserve the stock"},
+                {source: s2, quote: "The Warehouse application answers"}]}
+    - {name: Order, type: DataObject, binding: existing, quotes: [{source: s1, quote: "it writes the order"}]}
+    - {name: Stock, names: [stock figures], type: DataObject, binding: existing,
+       quotes: [{source: s2, quote: "It alone reads the stock figures"}]}
+    - {name: Order events, names: [feed], type: ApplicationComponent, binding: new,
+       quotes: [{source: s1, quote: "We introduce Order events, an application component"}]}
+    - {name: Order history, type: DataObject, binding: new,
+       quotes: [{source: s1, quote: "Order events keeps the order history, every version of every order"}]}
+    - {name: Stock service, type: ApplicationComponent, binding: new,
+       quotes: [{source: s2, quote: "The Stock service, a new application component, is part of the Warehouse."}]}
+    - {name: Notification service, type: ApplicationComponent, binding: new,
+       quotes: [{source: s3, quote: "The Notification service replaces that: an application component"}]}
+  relationships:
+    - {type: WriteAccess, from: Web shop, to: Order, binding: existing, quotes: [{source: s1, quote: "it writes the order"}]}
+    - {type: Flow, from: Web shop, to: Order events, quotes: [{source: s1, quote: "The web shop publishes each change to it."}]}
+    - {type: WriteAccess, from: Order events, to: Order history, quotes: [{source: s1, quote: "is the only one to write it"}]}
+    - {type: Flow, from: Order events, to: Payments,
+       quotes: [{source: s1, quote: "Payments, the Warehouse and the Notification service read from it"}]}
+    - {type: Flow, from: Payments, to: Order events,
+       quotes: [{source: s1, quote: "Payments publishes the outcome of each payment back to it."}]}
+    - {type: Flow, from: Order events, to: Warehouse,
+       quotes: [{source: s1, quote: "Payments, the Warehouse and the Notification service read from it"}]}
+    - {type: Flow, from: Order events, to: Notification service,
+       quotes: [{source: s3, quote: "It reads from Order events only"}]}
+    - {type: Composition, from: Warehouse, to: Stock service, quotes: [{source: s2, quote: "is part of the Warehouse"}]}
+    - {type: ReadAccess, from: Stock service, to: Stock, quotes: [{source: s2, quote: "It alone reads the stock figures"}]}
+    - {type: Serving, from: Stock service, to: Web shop,
+       quotes: [{source: s2, quote: "it answers the stock questions of the web shop"}]}
+  left_out:
+    - {name: the direct calls from the web shop, reason: "a removal, for a person to make in la-gram",
+       quotes: [{source: s1, quote: "The direct calls from the web shop to Payments and to the Warehouse are removed"}]}
+    - {name: the stock service following the order events, reason: "considered, not now",
+       quotes: [{source: s2, quote: "We considered letting the stock service follow the order events"}]}
+    - {name: platform team, reason: a team, quotes: [{source: s3, quote: "The platform team owns it"}]}
+    - {name: Ana, reason: a person, quotes: [{source: s3, quote: "Ana is its product owner"}]}
+    - {name: loyalty service, reason: a hypothetical, quotes: [{source: s3, quote: "A loyalty service might one day read the"}]}

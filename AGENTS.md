@@ -7,6 +7,7 @@
 | `skills/<name>/` | one Agent Skill: `SKILL.md`, `references/`, `assets/`, and its runtime in `scripts/` |
 | `tests/` | the tests, and `validate_skills.py`, which checks every `SKILL.md` |
 | `tools/` | maintainer scripts that build committed assets; never installed |
+| `eval/` | the evaluation of `la-model register`: invented texts, what is expected of each, and `evaluate.py`, which scores a run's register; never installed |
 | `CHANGELOG.md` | what changed, for whoever installs the package |
 
 ## Principles and conventions

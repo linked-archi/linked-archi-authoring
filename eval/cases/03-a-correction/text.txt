@@ -1,0 +1,2 @@
+Lee: The web shop asks the warehouse system what is in stock. Sorry, not the warehouse system: the stock service.
+Lee: The stock service is a new application; it answers the web shop's stock questions.

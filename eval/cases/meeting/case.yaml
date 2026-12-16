@@ -1,0 +1,64 @@
+title: A meeting on publishing order changes as events, some 1,400 words
+sources:
+  - {file: transcript.txt, iri: https://example.org/acme/meetings/2026-12-11-order-platform-review.txt}
+expected:
+  elements:
+    - {name: Web shop, type: ApplicationComponent, binding: existing, quotes: ["Today the web shop does everything itself."]}
+    - {name: Payments, type: ApplicationComponent, binding: existing, quotes: ["calls Payments directly to take the money"]}
+    - name: Warehouse
+      names: [warehouse system, Warehouse application]
+      type: ApplicationComponent
+      binding: existing
+      quotes: ["and then calls the warehouse to reserve the stock", "The warehouse system itself only handles picking and packing."]
+    - {name: Order, names: [Order data], type: DataObject, binding: existing,
+       quotes: ["the web shop writes the order, then calls Payments"]}
+    - {name: Stock, names: [stock figures, Stock data], type: DataObject, binding: existing,
+       quotes: ["We have the Warehouse application and the Stock data"]}
+    - name: Order events
+      names: [order events feed, order topic, feed]
+      type: ApplicationComponent
+      types_considered: [ApplicationInterface]
+      binding: new
+      quotes: ["On a new feed, the order events feed.",
+               "I'd model Order events as an application component of its own, not an interface of the web shop.",
+               "People can keep saying the order topic, it is the same thing."]
+    - {name: Order history, type: DataObject, binding: new,
+       quotes: ["The order history is its own data", "Then let's put it in: Order history, written by Order events."]}
+    - {name: Stock service, type: ApplicationComponent, binding: new,
+       quotes: ["Sorry, not the warehouse system: the stock service.",
+                "So we need the stock service as a new application"]}
+    - {name: Notification service, type: ApplicationComponent, binding: new,
+       quotes: ["A notification service reads the order events", "Yes, a new one. The Notification service."]}
+  relationships:
+    - {type: WriteAccess, from: Web shop, to: Order, binding: existing, quotes: ["The web shop saves the order"]}
+    - {type: Flow, from: Web shop, to: Order events, quotes: ["The web shop publishes to it."]}
+    - {type: WriteAccess, from: Order events, to: Order history, quotes: ["Order events writes it, and nobody else does."]}
+    - {type: Flow, from: Order events, to: Payments,
+       quotes: ["Payments picks up every new order from the feed and takes the payment."]}
+    - {type: Flow, from: Payments, to: Order events, quotes: ["it puts a \"paid\" change back on the feed"]}
+    - {type: Flow, from: Order events, to: Warehouse, quotes: ["the warehouse reads the paid orders from the feed"]}
+    - {type: Flow, from: Order events, to: Notification service,
+       quotes: ["It reads from Order events and does nothing else."]}
+    - {type: Composition, from: Warehouse, to: Stock service, quotes: ["Stock service, new, part of Warehouse."]}
+    - {type: ReadAccess, from: Stock service, to: Stock,
+       quotes: ["it is the only thing allowed to read the stock figures"]}
+    - {type: Serving, from: Stock service, to: Web shop, quotes: ["reading the stock, and serving the web shop"]}
+  left_out:
+    - {name: platform team, reason: a team, quotes: ["The platform team owns the feed and the notification service."]}
+    - {name: Ana, reason: a person, quotes: ["Ana will be the product owner for both."]}
+    - {name: fraud check service, reason: considered and dropped, quotes: ["We dropped the fraud check service"]}
+    - {name: loyalty service, reason: a hypothetical, quotes: ["If we ever build a loyalty service"]}
+    - {name: CRM, reason: an element of another model, quotes: ["the CRM is the sales team's"]}
+    - {name: the stock service reading the feed, reason: "considered, not now",
+       quotes: ["do we also want the stock service to read from the order events feed?"]}
+    - {name: the direct calls from the web shop, reason: "a removal, for a person to make in la-gram",
+       quotes: ["the web shop no longer calls Payments directly"]}
+    - {name: publish order changes as events, reason: "a decision, for the meeting's record",
+       quotes: ["We decided to publish order changes as events on the order events feed."]}
+    - {name: write the decision record, reason: an action,
+       quotes: ["Lee, can you write the decision record for the feed by Friday?"]}
+    - {name: measure the feed's latency, reason: an action, quotes: ["Sam, can you measure how long a paid change takes"]}
+    - {name: update the runbook, reason: an action, quotes: ["And I'll update the stock service's runbook."]}
+  views:
+    - {name: Order events, shows: [Web shop, Order events, Order history, Payments, Warehouse, Notification service]}
+    - {name: Stock service, shows: [Warehouse, Stock service, Stock, Web shop]}

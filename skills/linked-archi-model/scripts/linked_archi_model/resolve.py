@@ -5,7 +5,8 @@ their type, folder, relationships and views. Ranked:
 
   1. the same name (an element's `skos:prefLabel`, as written or as a person reads it);
   2. another name of the element (`skos:altLabel`, la-gram's "Other name");
-  3. a close name;
+  3. a close name; with a type, also an element of that type whose name has every word of the
+     other, or the other has every word of its ("Stock figures" and "Stock");
 
 and, when a type is given, an element of another type after every element of that type. Each
 name gets a status: `one` (one element has that name, or another name, and the type), `several`,
@@ -14,11 +15,13 @@ name gets a status: `one` (one element has that name, or another name, and the t
 It decides nothing. Which element a name means, or that it means a new one, is the agent's and
 the person's to say; the command only reads. It runs on names given on the command line, or on
 those of a file: a list of names, a la-model spec (its elements, and the ends of its
-relationships that are not elements of the spec) or a la-view spec (its boxes).
+relationships that are not elements of the spec), a la-view spec (its boxes) or a register (each
+element entry's name and other names, with its type; not those left out).
 """
 import difflib
 import json
 import os
+import re
 
 from . import COMMAND, __version__
 from .elements import ElementTypes, resolve
@@ -64,7 +67,22 @@ def _from_file(path):
                 raise ModelError(f"{path}: name {i} is a name, or a mapping with name and type")
         return out
     if not isinstance(data, dict):
-        raise ModelError(f"{path}: a list of names, a la-model spec or a la-view spec")
+        raise ModelError(f"{path}: a list of names, a la-model spec, a la-view spec or a register")
+    if "entries" in data:  # a register: its element entries, each with its type
+        for e in data.get("entries") or []:
+            if not isinstance(e, dict) or e.get("kind") != "element":
+                continue
+            binding = e.get("binding") if isinstance(e.get("binding"), dict) else {}
+            if binding.get("state") == "left-out":
+                continue
+            eid = str(e.get("id") or "an entry")
+            if isinstance(e.get("name"), str) and e["name"].strip():
+                out.append({"name": e["name"], "type": e.get("type"), "where": eid})
+            for n in e.get("names") or []:
+                out.append({"name": n, "type": e.get("type"), "where": f"{eid} (another name)"})
+        if not out:
+            raise ModelError(f"{path}: the register has no element entry to look up")
+        return out
     if "nodes" in data:  # a la-view spec
         for k, n in (data.get("nodes") or {}).items():
             if isinstance(n, dict) and n.get("label"):
@@ -85,7 +103,7 @@ def _from_file(path):
             if isinstance(ref, str) and ref.strip() and key(ref) not in spec_names and not _iri(ref):
                 out.append({"name": ref, "type": None, "where": f"relationship {i} {side}"})
     if not out and not elements:
-        raise ModelError(f"{path}: no names in it: a list of names, a la-model spec or a la-view spec")
+        raise ModelError(f"{path}: no names in it: a list of names, a la-model spec, a la-view spec or a register")
     return out
 
 
@@ -132,9 +150,13 @@ def resolve_names(model, wanted, limit=LIMIT, table=None, contents=None):
     return results, problems
 
 
+def _words(name):
+    return set(re.findall(r"\w+", str(name).casefold()))
+
+
 def _matches(contents, name, type_iri):
     """The elements a name could mean, best first."""
-    wanted = key(name)
+    wanted, wanted_words = key(name), _words(name)
     sm = difflib.SequenceMatcher(None)
     sm.set_seq2(wanted)
     found = []
@@ -145,12 +167,18 @@ def _matches(contents, name, type_iri):
         elif wanted in {key(n) for n in others}:
             how, alike = "other name", 1.0
         else:
-            alike = 0.0
+            alike, within = 0.0, False
+            of_type = type_iri is not None and e["type"] == type_iri
             for n in own + others:
                 sm.set_seq1(key(n))
-                if sm.real_quick_ratio() >= CLOSE and sm.quick_ratio() >= CLOSE:
+                words = _words(n)
+                # Of the type asked for, a name with a word more is close however long it is: "Stock figures"
+                # for "Stock". Of any type, "Order service" would offer every element named "Order".
+                if of_type and words and wanted_words and (words <= wanted_words or wanted_words <= words):
+                    within, alike = True, max(alike, sm.ratio())
+                elif sm.real_quick_ratio() >= CLOSE and sm.quick_ratio() >= CLOSE:
                     alike = max(alike, sm.ratio())
-            if alike < CLOSE:
+            if alike < CLOSE and not within:
                 continue
             how = "close"
         agrees = type_iri is None or e["type"] == type_iri

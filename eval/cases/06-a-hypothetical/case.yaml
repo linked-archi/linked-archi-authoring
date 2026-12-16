@@ -1,0 +1,6 @@
+title: A hypothetical
+sources:
+  - {file: text.txt, iri: https://example.org/acme/eval/06-a-hypothetical.txt}
+expected:
+  left_out:
+    - {name: loyalty service, reason: a hypothetical, quotes: ["If we ever build a loyalty service"]}

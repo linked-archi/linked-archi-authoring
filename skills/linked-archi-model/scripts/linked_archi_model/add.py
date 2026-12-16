@@ -32,8 +32,8 @@ from .rdf import ARCH, DCT, PROV, RDF, SKOS, ModelError, ModelFile, literal, loc
 REPORT = "add-model-report.txt"
 REPORT_JSON = "add-model-report.json"
 SPEC_KEYS = {"source", "sources", "lang", "elements", "relationships"}
-ELEMENT_KEYS = {"name", "type", "definition", "folder", "source", "duplicate"}
-RELATIONSHIP_KEYS = {"type", "from", "to", "definition", "source", "duplicate"}
+ELEMENT_KEYS = {"key", "name", "type", "definition", "folder", "source", "duplicate"}
+RELATIONSHIP_KEYS = {"key", "type", "from", "to", "definition", "source", "duplicate"}
 
 
 def load_spec(path):
@@ -92,6 +92,20 @@ def add_content(model_path, spec_path, outdir, write=False, out=None, fix=True, 
         warnings.append(f"the model conforms to {', '.join(c(m) for m in unknown)}, which la-gram does not bundle: "
                         "a type of it is given by IRI, and is not checked")
 
+    # -- keys: a name the spec gives an entry, for its relationships and for the report
+    keys = {}
+    for kind, items in (("element", element_specs), ("relationship", relationship_specs)):
+        for i, x in enumerate(items, 1):
+            if not isinstance(x, dict) or "key" not in x:
+                continue
+            k = x["key"]
+            if not isinstance(k, str) or not k.strip() or "\n" in k:
+                problems.append(at(f"{kind} {i}", "key is one line of text: the entry's name in the spec"))
+            elif k in keys:
+                problems.append(at(f"{kind} {i}", f"key {k!r} is {keys[k]}'s too"))
+            else:
+                keys[k] = f"{kind} {i}"
+
     # -- elements
     new_elements = []
     for i, e in enumerate(element_specs, 1):
@@ -139,7 +153,8 @@ def add_content(model_path, spec_path, outdir, write=False, out=None, fix=True, 
             folder, why = _folder(model, e["folder"])
             if why:
                 problem(where, f"{why}")
-        new_elements.append({"n": i, "label": label, "type": type_iri, "iri": mint(model.namespace, "element"),
+        new_elements.append({"n": i, "key": e.get("key"), "label": label, "type": type_iri,
+                             "iri": mint(model.namespace, "element"),
                              "definition": definition.strip() if definition else None, "folder": folder,
                              "own": "source" in e, "sources": e.get("source"), "where": where})
 
@@ -169,7 +184,7 @@ def add_content(model_path, spec_path, outdir, write=False, out=None, fix=True, 
             continue
         ends = []
         for side in ("from", "to"):
-            iri, why = _end(model, contents, new_elements, r.get(side))
+            iri, why = _end(model, contents, new_elements, r.get(side), keys)
             if why:
                 problem(where, f"{side}: {why}")
             ends.append(iri)
@@ -196,7 +211,8 @@ def add_content(model_path, spec_path, outdir, write=False, out=None, fix=True, 
         if definition is not None and (not isinstance(definition, str) or not definition.strip()):
             problem(where, f"definition is text")
             definition = None
-        new_rels.append({"n": i, "type": rtype, "source": source, "target": target, "predicate": predicate,
+        new_rels.append({"n": i, "key": r.get("key"), "type": rtype, "source": source, "target": target,
+                         "predicate": predicate,
                          "pointer": pointer, "iri": mint(model.namespace, "relationship"),
                          "definition": definition.strip() if definition else None,
                          "own": "source" in r, "sources": r.get("source"), "where": where})
@@ -236,10 +252,12 @@ def add_content(model_path, spec_path, outdir, write=False, out=None, fix=True, 
     report += derived
     result = {"command": f"{COMMAND} add", "version": __version__, "model": os.path.abspath(model_path),
               "spec": os.path.abspath(spec_path), "outcome": "refused", "written_to": None, "checked_file": None,
-              "elements": [{"entry": findings.entry(x["where"]), "name": x["label"], "type": table.label(x["type"]),
+              "elements": [{"entry": findings.entry(x["where"]), "key": x["key"], "name": x["label"],
+                            "type": table.label(x["type"]),
                             "type_iri": x["type"], "iri": x["iri"], "folder": x["folder"], "sources": x["sources"]}
                            for x in new_elements],
-              "relationships": [{"entry": findings.entry(x["where"]), "type": local(x["type"]), "type_iri": x["type"],
+              "relationships": [{"entry": findings.entry(x["where"]), "key": x["key"], "type": local(x["type"]),
+                                 "type_iri": x["type"],
                                  "iri": x["iri"], "from": x["source"], "to": x["target"],
                                  "from_name": contents.label(x["source"], extra),
                                  "to_name": contents.label(x["target"], extra), "sources": x["sources"]}
@@ -340,14 +358,21 @@ def _entries(spec, name, problems):
     return value
 
 
-def _end(model, contents, new_elements, ref):
+def _end(model, contents, new_elements, ref, keys=None):
     """The element a relationship's end means: (IRI, None) or (None, why).
 
-    A name is looked for among the elements the spec adds and the model's, as written, then as a
-    person reads it; an IRI or prefix:local must be one of them, or another concept of the model.
+    The key of an element the spec adds is looked for first, as written. A name is looked for
+    among the elements the spec adds and the model's, as written, then as a person reads it; an
+    IRI or prefix:local must be one of them, or another concept of the model.
     """
     if ref is None or not str(ref).strip():
-        return None, "an element's name or IRI is required"
+        return None, "an element's key, name or IRI is required"
+    if isinstance(ref, str) and keys and ref in keys:
+        found = [x for x in new_elements if x["key"] == ref]
+        if found:
+            return found[0]["iri"], None
+        return None, f"{ref} is the key of {keys[ref]}, " + (
+            "which has a problem" if keys[ref].startswith("element") else "not of an element")
     ref = str(ref).strip()
     extra = [{"iri": x["iri"], "label": x["label"]} for x in new_elements]
     if iri_like(model, ref):

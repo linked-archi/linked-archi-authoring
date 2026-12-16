@@ -54,8 +54,15 @@ is marked Proposed and `prov:wasDerivedFrom` its source, for a person to review 
 document, or the part of it where it is said, by its lines, a quote or the minutes of a
 recording. It is written and checked as `la-view add` writes and checks a view. Both commands
 name the entry of the spec each problem is about, and save their report as JSON too.
-`la-model new` starts a model file as la-gram starts one. The skill's
-[SKILL.md](skills/linked-archi-model/SKILL.md) says how an agent uses it.
+`la-model new` starts a model file as la-gram starts one.
+
+A text too long for one spec, such as an hour's transcript or a set of decision records, is read
+in parts into a register (`la-model register`): each thing the text names, with the quotes that
+say it, the lines of each quote found by a command, and every line accounted for. A person says
+from a review sheet what each entry is: an element of the model, a new one, or nothing for the
+model. Only then are the specs written, for `la-model add` and `la-view add` to run. The skill's
+[SKILL.md](skills/linked-archi-model/SKILL.md) says how an agent uses it, and
+[pipeline.md](skills/linked-archi-model/references/pipeline.md) how a long text is read.
 
 ## Install
 

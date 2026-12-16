@@ -1,0 +1,13 @@
+title: A type in doubt
+sources:
+  - {file: text.txt, iri: https://example.org/acme/eval/07-a-type-in-doubt.txt}
+expected:
+  elements:
+    - name: Order events
+      names: [order events feed]
+      type: ApplicationComponent
+      types_considered: [ApplicationInterface]
+      binding: new
+      quotes: ["Is the order events feed a component of its own", "A component of its own.",
+               "It keeps every change of an order."]
+    - {name: Web shop, type: ApplicationComponent, binding: existing, quotes: ["or an interface of the web shop?"]}

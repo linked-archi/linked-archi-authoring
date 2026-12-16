@@ -1,0 +1,10 @@
+title: Something considered and dropped
+sources:
+  - {file: text.txt, iri: https://example.org/acme/eval/04-considered-and-dropped.txt}
+expected:
+  elements:
+    - {name: Web shop, type: ApplicationComponent, binding: existing, quotes: ["between the web shop and Payments"]}
+    - {name: Payments, type: ApplicationComponent, binding: existing, quotes: ["Payments checks for fraud already."]}
+  left_out:
+    - {name: fraud check service, reason: considered and dropped,
+       quotes: ["We looked at a fraud check service", "We dropped it"]}

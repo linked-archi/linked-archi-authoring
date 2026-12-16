@@ -4,12 +4,22 @@
   la-model inventory MODEL [--find TEXT]
   la-model resolve MODEL [NAME ...] [--type TYPE] [--from FILE] [--json] [--limit N]
   la-model add MODEL SPEC --outdir DIR [--write | --out FILE] [--agent IRI] [--no-fix] [--json]
+  la-model register init MODEL REGISTER --source FILE IRI [--source FILE IRI ...]
+  la-model register segment REGISTER [--words N] [--overlap N]
+  la-model register import REGISTER FILE [FILE ...]
+  la-model register locate REGISTER
+  la-model register check MODEL REGISTER
+  la-model register review MODEL REGISTER [--limit N]
+  la-model register bind MODEL REGISTER (ENTRY ANSWER | --exact)
+  la-model register spec MODEL REGISTER [--added REPORT]
   la-model doctor
 
 MODEL is a model file la-gram opens: TriG (.trig, la-gram's default) or Turtle (.ttl); N-Quads
 and N-Triples are read too. `add` is a dry run unless --write or --out is given; `new` writes a
-file that does not exist yet. Exit codes: 0 done, 1 problems found, 2 the command could not run.
-With --json, `add` and `resolve` print one JSON object, also when the command could not run.
+file that does not exist yet. A register (references/register.md) holds what long texts name,
+for a person to confirm before `register spec` writes the specs `add` and la-view run. Exit codes:
+0 done, 1 problems found, 2 the command could not run. With --json, `add`, `resolve` and the
+register's commands print one JSON object, also when the command could not run.
 """
 import argparse
 import json
@@ -68,6 +78,55 @@ def _parser():
     p.add_argument("--json", action="store_true",
                    help="print the report as one JSON object; it is saved as add-model-report.json either way")
 
+    p = sub.add_parser("register", help="a register of what long texts name, for a person to confirm before the "
+                                        "model changes (references/register.md)")
+    rs = p.add_subparsers(dest="action", required=True)
+    q = rs.add_parser("init", help="start a register for a model and the texts to read")
+    q.add_argument("model")
+    q.add_argument("register", help="the register to make: register.json, in the folder of the run")
+    q.add_argument("--source", nargs=2, action="append", required=True, metavar=("FILE", "IRI"),
+                   help="a text to read, and the IRI it is published or kept at; repeat for several")
+    q = rs.add_parser("segment", help="segments.json: the parts of each text an agent reads, at speaker turns "
+                                      "or paragraphs")
+    q.add_argument("register")
+    q.add_argument("--words", type=int, default=2000, metavar="N", help="words in a part, about (default 2000)")
+    q.add_argument("--overlap", type=int, default=1, metavar="N",
+                   help="turns or paragraphs a part shares with the one before (default 1)")
+    q = rs.add_parser("import", help="the candidates files extracting agents wrote, added to the register")
+    q.add_argument("register")
+    q.add_argument("files", nargs="+", metavar="FILE", help="a candidates file: segment, entries and coverage")
+    q = rs.add_parser("locate", help="the lines of each quote, written into the register")
+    q.add_argument("register")
+    q = rs.add_parser("check", help="the register against the model: problems, and what is still open")
+    q.add_argument("model")
+    q.add_argument("register")
+    q = rs.add_parser("review", help="review.md for the person, and resolve.json, beside the register")
+    q.add_argument("model")
+    q.add_argument("register")
+    q.add_argument("--limit", type=int, default=5, metavar="N", help="candidates listed for an entry (default 5)")
+    q = rs.add_parser("bind", help="an answer of the person's, written into the register")
+    q.add_argument("model")
+    q.add_argument("register")
+    q.add_argument("entry", nargs="?", help="the id of the entry the answer is about")
+    w = q.add_mutually_exclusive_group(required=True)
+    w.add_argument("--existing", metavar="IRI|N", help="the model's element (or relationship): its IRI, or the "
+                                                       "number of a candidate the review listed")
+    w.add_argument("--new", action="store_true", help="a new element (or relationship)")
+    w.add_argument("--left-out", metavar="WHY", help="not for the model, and why")
+    w.add_argument("--same", metavar="ID", help="the entry ID is this one too: make them one")
+    w.add_argument("--not-same", metavar="ID", help="the entry ID is another thing")
+    w.add_argument("--unresolved", action="store_true", help="to decide again")
+    w.add_argument("--exact", action="store_true",
+                   help="bind every entry of the review's first list: the same name and type as one element")
+    q.add_argument("--by", choices=("person", "rule"), default="person", help="who decided (default person)")
+    q = rs.add_parser("spec", help="model-spec.yaml and a spec for each view, from a register with nothing open")
+    q.add_argument("model")
+    q.add_argument("register")
+    q.add_argument("--added", metavar="REPORT", help="la-model add's add-model-report.json from the dry run of "
+                                                     "model-spec.yaml: the IRIs of what it adds, for the views")
+    for q in rs.choices.values():
+        q.add_argument("--json", action="store_true", help="print one JSON object instead of text")
+
     sub.add_parser("doctor", help="what this command runs with, and what it can find")
     return ap
 
@@ -92,14 +151,52 @@ def main(argv=None):
         if a.command == "inventory":
             from .inventory import inventory
             return inventory(ModelFile(a.model), find=a.find)
+        if a.command == "register":
+            return _register(a)
     except (ModelError, OSError) as e:
         if getattr(a, "json", False):
             # A program reading the output reads why too, in the form it reads a report.
-            print(json.dumps({"command": f"{COMMAND} {a.command}", "version": __version__, "exit": 2,
+            command = f"{COMMAND} {a.command}" + (f" {a.action}" if a.command == "register" else "")
+            print(json.dumps({"command": command, "version": __version__, "exit": 2,
                               "error": str(e)}, indent=2, ensure_ascii=False))
         print(f"ERROR: {e}", file=sys.stderr)
         return 2
     return 2
+
+
+def _register(a):
+    from .rdf import ModelError, ModelFile
+    from .register import Register
+    if a.action == "init":
+        from .register import init
+        return init(ModelFile(a.model), a.register, a.source, as_json=a.json)
+    reg = Register(a.register)
+    if a.action == "segment":
+        from .register import segment
+        if a.words < 200 or a.overlap < 0:
+            raise ModelError("--words is 200 or more, and --overlap 0 or more")
+        return segment(reg, a.words, a.overlap, as_json=a.json)
+    if a.action == "import":
+        from .register import import_candidates
+        return import_candidates(reg, a.files, as_json=a.json)
+    if a.action == "locate":
+        from .register import locate
+        return locate(reg, as_json=a.json)
+    model = ModelFile(a.model)
+    if a.action == "check":
+        from .register_check import run
+        return run(model, reg, as_json=a.json)
+    if a.action == "review":
+        from .register_review import review
+        return review(model, reg, limit=a.limit, as_json=a.json)
+    if a.action == "bind":
+        from .register_review import bind
+        if a.exact == bool(a.entry):
+            raise ModelError("give an entry and its answer, or --exact alone")
+        return bind(model, reg, a.entry, existing=a.existing, new=a.new, left_out=a.left_out, same=a.same,
+                    not_same=a.not_same, unresolved=a.unresolved, exact=a.exact, by=a.by, as_json=a.json)
+    from .register_spec import run
+    return run(model, reg, added=a.added, as_json=a.json)
 
 
 def doctor():

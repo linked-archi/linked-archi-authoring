@@ -1,0 +1,65 @@
+Acme order platform review, 2026-12-11
+Present: Dana, Lee, Sam, Kim
+
+Dana: Morning, everyone. Thanks for making time before the holidays. I booked the big room, but the heating is off again, so keep your coats on.
+Kim: It was off yesterday too. Facilities say it will be fixed by Monday.
+Dana: Let's hope so. Today we have one topic, really: how orders flow out of the web shop once the new year starts, and what we change in the model for it. Lee has a proposal, and I'd like us to leave with a decision.
+Lee: Thanks, Dana. Let me start with where we are. Today the web shop does everything itself. When a customer places an order, the web shop writes the order, then calls Payments directly to take the money, and then calls the warehouse to reserve the stock. Three steps, one after the other, all inside the same request.
+Sam: And when Payments is slow, the whole checkout is slow. We saw that on Black Friday: the checkout page took eleven seconds at the worst point.
+Lee: Exactly. And when the warehouse is down for its nightly batch, orders fail outright. So the proposal is to stop calling everyone directly. The web shop saves the order and publishes an event, and everyone who cares about orders listens.
+Kim: Publishes it where?
+Lee: On a new feed, the order events feed. Every change of an order goes out once, in order, on the feed: created, paid, packed, shipped, cancelled. Each consumer reads at its own pace.
+Dana: Is that a new system, or a part of the web shop?
+Lee: That's the question I went back and forth on. You could see it as an interface of the web shop, just another way the web shop talks. But it has its own storage, its own team, and its own life. It keeps the full history of every order, so a new consumer can replay everything from the start.
+Sam: So a component of its own.
+Lee: Yes. I'd model Order events as an application component of its own, not an interface of the web shop.
+Kim: Fine by me. What do we call it, by the way? The engineers already say "the order topic".
+Lee: In the model, Order events. People can keep saying the order topic, it is the same thing.
+Dana: Good. And the history you mentioned, is that something we model too?
+Lee: I think so. The order history is its own data: every version of every order, with who changed what and when. Order events writes it, and nobody else does. It is not the same as the Order data we have today, which only holds the current state.
+Sam: Makes sense. Customer service has been asking for that history for a year.
+Dana: Then let's put it in: Order history, written by Order events. Now, who reads from the feed?
+Sam: Payments, first of all. Instead of the web shop calling us, Payments picks up every new order from the feed and takes the payment. If we are slow, nobody waits at the checkout.
+Dana: But the customer still needs to know that the payment went through.
+Sam: They do, and that is the next point. When Payments has taken the money, it puts a "paid" change back on the feed, like everyone else.
+Lee: Right. So Payments both reads from Order events and publishes to it. Two flows, one in each direction.
+Kim: And the warehouse reads the paid orders from the feed, so it only reserves stock for orders that are paid. That's better for us than today: we reserve stock for orders that never get paid, and then release it by hand.
+Dana: How much stock do we lock that way?
+Kim: Around four percent of orders never get paid. On a normal week that's a few hundred items sitting reserved for nothing.
+Dana: Okay, so that alone is worth it. Kim, does the warehouse need anything new for this?
+Kim: Not for the feed. But there's another change we want, and it touches the web shop. Today the web shop asks the warehouse system what is in stock every time a product page loads. Sorry, not the warehouse system: the stock service. We split it out last month.
+Lee: That's new to me. The stock service is separate from the warehouse system now?
+Kim: It is. The stock service is a small application inside the warehouse; it answers every stock question, and it is the only thing allowed to read the stock figures. The warehouse system itself only handles picking and packing.
+Lee: Then the model is out of date. We have the Warehouse application and the Stock data, but nothing in between.
+Kim: Right. So we need the stock service as a new application, part of the warehouse, reading the stock, and serving the web shop.
+Dana: Let me write that down: Stock service, new, part of Warehouse.
+Sam: Small thing: do we also want the stock service to read from the order events feed? It could keep its numbers current from the paid orders.
+Kim: Maybe later. For now it reads the stock figures the warehouse keeps. I don't want two ways of updating them before we've seen how the feed behaves.
+Dana: Fine, not now then. Next, notifications. Today, the e-mails to customers are sent by the web shop, and they are a mess. Some customers get three e-mails for one order.
+Lee: With the feed, that becomes easy. A notification service reads the order events and sends one message for each change a customer cares about: confirmed, shipped, delivered.
+Dana: Is that a new application too?
+Lee: Yes, a new one. The Notification service. It reads from Order events and does nothing else.
+Sam: Does it talk to Payments?
+Lee: No. Everything it needs is on the feed. That's the point.
+Dana: What about texts, SMS? Customers keep asking.
+Lee: The notification service can send both. How it sends them is a detail inside it.
+Kim: Who owns it?
+Dana: The platform team owns the feed and the notification service. Ana will be the product owner for both.
+Sam: Before we move on, there was the fraud check idea. Do we still want a fraud check service between the web shop and Payments?
+Sam: I looked at it again last week. We dropped the fraud check service: Payments already scores every card payment for fraud, so a separate service would only add a step.
+Dana: Agreed, we drop it. And the loyalty program?
+Kim: If we ever build a loyalty service, it would read the same feed. But that's not on the plan for next year.
+Dana: Then it's not in the model either. Anything about customers? Sales asked whether the web shop should send new customers to the CRM.
+Lee: It should, but the CRM is the sales team's. They model it in their own model, and we would only point to it.
+Dana: Then we leave it out of ours. Let's not forget the old calls. Once the feed is live, the web shop no longer calls Payments directly. And it no longer calls the warehouse either.
+Lee: Correct, both direct calls go away. But removing them from the model is something we do in la-gram, by hand, after the feed is live.
+Dana: Okay. So, to sum up. We decided to publish order changes as events on the order events feed. Order events is a new application component, with its own Order history. The web shop publishes to it. Payments and the warehouse read from it, and Payments publishes back to it. The notification service reads from it. The stock service is new, part of the warehouse, reads the stock, and serves the web shop.
+Lee: That matches my notes.
+Dana: Actions. Lee, can you write the decision record for the feed by Friday?
+Lee: Yes, I'll have it by Friday.
+Dana: Sam, can you measure how long a paid change takes to reach the warehouse, end to end, on the test system?
+Sam: Will do. I'll share the numbers in the channel.
+Kim: And I'll update the stock service's runbook.
+Dana: Great. One more thing, the views. I'd like one picture of the feed with everything around it, and one of the stock service.
+Lee: Two views then: Order events, and Stock service.
+Dana: Perfect. Thanks, everyone. Enjoy the holidays, and bring a warmer coat on Monday.

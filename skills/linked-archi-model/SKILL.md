@@ -1,6 +1,6 @@
 ---
 name: linked-archi-model
-description: Add elements and relationships to a Linked.Archi model file as la-gram writes them, from a short YAML spec - each marked Proposed for a person to approve, and derived from its source (a decision record, a document, a meeting recording) - with each type checked against the metamodels the model conforms to, duplicates refused, and the result checked as la-gram checks it before anything is written. Also starts a new model file as la-gram starts one, and lists what a model holds or what a name could mean in it, so that an agent refers to what is there instead of adding it again. Use for "add these applications to the model", "model what this decision introduces", "turn the meeting's decisions into model changes", "start a model for X", "is there an element for Y already".
+description: Add elements and relationships to a Linked.Archi model file as la-gram writes them, from a short YAML spec - each marked Proposed for a person to approve, and derived from its source (a decision record, a document, a meeting recording) - with each type checked against the metamodels the model conforms to, duplicates refused, and the result checked as la-gram checks it before anything is written. Also starts a new model file as la-gram starts one, and lists what a model holds or what a name could mean in it, so that an agent refers to what is there instead of adding it again. A long text (a meeting's transcript, minutes, a set of decision records) is read in parts into a register of what it names, with quotes, for a person to confirm before the specs are written. Use for "add these applications to the model", "model what this decision introduces", "turn the meeting's decisions into model changes", "model what this transcript describes", "start a model for X", "is there an element for Y already".
 license: Apache-2.0
 compatibility: Needs Python 3.10 or newer with pyoxigraph 0.5 (RDF 1.2), PyYAML for YAML specs, and la-gram-git from npm (Node.js 20 or newer) to write a file in la-gram's form. Reads and writes .trig and .ttl model files; nothing is fetched at run time except la-gram-git through npx.
 metadata:
@@ -50,6 +50,8 @@ tested queries.
 - "Is there an element for X already?", "What could X mean in the model?":
   `la-model resolve MODEL X`. "What does the model hold?": `la-model inventory MODEL`.
 - "Start a model for X": `la-model new`.
+- A text too long to model in one go (an hour's transcript, a set of decision records):
+  `la-model register`, the run in [pipeline.md](references/pipeline.md).
 
 Not for: changing or removing what the model holds (renaming, retyping, merging two elements,
 deleting: that is done in la-gram), approving what was proposed (a person does that, in
@@ -60,10 +62,11 @@ making folders, and deciding what a type means.
 
 | Command | Does |
 |---|---|
-| `la-model resolve MODEL [NAME …] [--type T] [--from FILE] [--json]` | for each name, the elements it could be, best first, with their type, folder, relationships and views, and a status: `one`, `several`, `close` or `none`. Names from the command line, or from a file: a list, a la-model spec or a la-view spec. It only reads |
+| `la-model resolve MODEL [NAME …] [--type T] [--from FILE] [--json]` | for each name, the elements it could be, best first, with their type, folder, relationships and views, and a status: `one`, `several`, `close` or `none`. Names from the command line, or from a file: a list, a la-model spec, a la-view spec or a register. It only reads |
 | `la-model inventory MODEL [--find TEXT]` | the elements (name, type, IRI), relationships (type, from, to) and folders; with `--find`, the elements whose name has every word of TEXT or is close to it, and their relationships |
 | `la-model add MODEL SPEC --outdir DIR [--write \| --out F] [--agent IRI] [--json]` | find what each entry means, refuse duplicates, write, verify, check, record the edit. A dry run unless `--write` or `--out`. The report is saved as text and as JSON; `--json` prints the JSON |
 | `la-model new FILE --name NAME --outdir DIR [--namespace NS] [--prefix P] [--metamodel MM …] [--agent IRI]` | start a model file as la-gram starts one; never over a file that exists |
+| `la-model register init\|segment\|import\|locate\|check\|review\|bind\|spec …` | a register of what a long text names, confirmed by a person, then the specs for `add` and la-view ([register.md](references/register.md)) |
 | `la-model doctor` | what the command runs with |
 
 Keep `--outdir` inside the workspace (e.g. `.cache/model-work`), never in the model's repository,
@@ -75,10 +78,11 @@ and delete it when done.
 
 List what it introduces: each element with its type and a definition in a sentence, and each
 relationship between them or to what the model has. Keep to what the source says: what it only
-implies is a question for the user, not an entry. Note where it is said: a decision record's
-IRI; the lines of a document, or the sentence to quote from it; the part of a recording, from
-and to the second. The spec names that part, and the report shows it
-([spec-format.md](references/spec-format.md), *source*).
+implies is a question for the user, not an entry of the spec (a register keeps it as an entry
+marked `inference`, for the person to decide: [pipeline.md](references/pipeline.md)). Note where
+it is said: a decision record's IRI; the lines of a document, or the sentence to quote from it;
+the part of a recording, from and to the second. The spec names that part, and the report shows
+it ([spec-format.md](references/spec-format.md), *source*).
 
 ### 2. Look before adding
 
@@ -88,7 +92,8 @@ python3 <skill>/scripts/la-model resolve MODEL.trig "Order events" "Web shop" --
 
 Do it for every name, before the spec is written, or on the spec with `--from SPEC`: the model
 may have the element under that name, under another name of it (`skos:altLabel`), under a close
-one, or as another type. Refer to what is there by its name in `from:` and `to:`, instead of
+one (with `--type`, also one of that type with a word more or less: "Stock figures" and
+"Stock"), or as another type. Refer to what is there by its name in `from:` and `to:`, instead of
 adding it again. `several` means the name needs the element's IRI; `close` and a name the model
 has for another type are questions: the same thing, modelled or named otherwise, or another
 thing? Ask. `resolve` decides nothing. `la-model inventory MODEL.trig` shows the types the model
@@ -170,6 +175,24 @@ diagram, *Default View*. The file is checked as `add` checks one. Ask for the mo
 without `--namespace`, one is minted under `https://example.org/`, as la-gram mints one, and it is
 in every IRI of the model from then on. Then `add` to it.
 
+## A long text: the register
+
+When the source is long, do not write one spec from it. Follow [pipeline.md](references/pipeline.md):
+the text is cut into segments, read in parts (by agents of their own when the host can start
+them), and what each part names goes into one register with its quotes
+([register.md](references/register.md)). Commands locate the quotes, look the names up and check
+the register; the person says, from `review.md`, what each entry is; then `register spec` writes
+the specs, and `add` and la-view's `add` run them as above.
+
+```bash
+python3 <skill>/scripts/la-model register init MODEL.trig .cache/model-work/run-1/register.json \
+    --source notes/review.txt https://example.org/acme/meetings/2026-12-09-order-review.txt
+python3 <skill>/scripts/la-model register check MODEL.trig .cache/model-work/run-1/register.json
+```
+
+A binding is the person's: never bind an entry because a name matched, or make one new because
+nothing did.
+
 ## Output format
 
 ```markdown
@@ -202,3 +225,5 @@ Added <n> elements and <m> relationships to <model file>, from <source>.
 - [ ] A model without a drawing: a view drawn, or the grid layout named
 - [ ] No problem worked on more than twice; one left is reported with what was tried
 - [ ] The spec only in the work directory, and the directory deleted
+- [ ] A long text: every binding in the register is the person's, and `register check` reported
+      nothing open before `register spec`

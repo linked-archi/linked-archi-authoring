@@ -1,0 +1,2 @@
+Lee: The web shop publishes each change of an order to the order events feed.
+Lee: Payments now learns of new orders from there.

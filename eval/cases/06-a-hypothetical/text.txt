@@ -1,0 +1,1 @@
+Kim: If we ever build a loyalty service, it would read every order. Not this year.

@@ -1,0 +1,2 @@
+Kim: The invoices come from Orbit, the invoicing one, not the route planner.
+Kim: Orbit sends each invoice to Payments.

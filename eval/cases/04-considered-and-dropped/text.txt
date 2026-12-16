@@ -1,0 +1,2 @@
+Sam: We looked at a fraud check service between the web shop and Payments.
+Sam: We dropped it: Payments checks for fraud already.

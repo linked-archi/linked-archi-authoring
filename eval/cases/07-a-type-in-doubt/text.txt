@@ -1,0 +1,2 @@
+Sam: Is the order events feed a component of its own, or an interface of the web shop?
+Lee: A component of its own. It keeps every change of an order.

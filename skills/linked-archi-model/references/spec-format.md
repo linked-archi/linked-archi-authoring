@@ -36,6 +36,7 @@ relationships:                          # each is one new relationship
 
 | Key | |
 |---|---|
+| `key` | the entry's name in the spec, unique: a relationship's `from` or `to` may give it, and the JSON report gives it with the IRI minted. Optional |
 | `name` | the element's name (`skos:prefLabel`), one line. Required |
 | `type` | its class (below). Required |
 | `definition` | what it is (`skos:definition`) |
@@ -68,14 +69,17 @@ so is a name that matches no type; both messages give the closest names.
 
 | Key | |
 |---|---|
+| `key` | as an element's |
 | `type` | its class: `ReadAccess`, `am4:ReadAccess` or an IRI. Required. A bare name is looked for among the model's relationship types, then in the metamodels la-gram bundles, the one the model conforms to first |
-| `from`, `to` | its source and target, whatever the arrow looks like: an element's name or IRI. The element can be the model's, or one the spec adds. Required |
+| `from`, `to` | its source and target, whatever the arrow looks like: the `key` of an element the spec adds, or an element's name or IRI. The element can be the model's, or one the spec adds. Required |
 | `definition` | `skos:definition` |
 | `source` | as an element's |
 | `duplicate` | `true` adds it although the model or the spec has a relationship of that type between the same two elements |
 
-A name is matched as written, then case, spaces, hyphens and underscores aside; a name several
-elements have is refused, and the message lists their IRIs to choose from. The type must be of
+A key is looked for first, as written. A name is matched as written, then case, spaces, hyphens
+and underscores aside; a name several elements have is refused, and the message lists their IRIs
+to choose from. A new element named as one of the model's is given a `key`, for its relationships
+to name it by. The type must be of
 a metamodel the model conforms to, or of core. Whether the metamodel allows it between the two
 elements' types is for `la-gram-git check` to say, with the metamodel's shapes: `add` refuses
 what fails there.

@@ -15,7 +15,9 @@ description: >-
   la-gram modeller reads and writes. linked-archi-model adds elements and
   relationships to a model file from a short spec, each marked Proposed and
   derived from its source, with types checked against the model's metamodels
-  and duplicates refused, and starts new model files. linked-archi-view adds a
+  and duplicates refused, and starts new model files. It reads a long text, such
+  as a meeting's transcript, into a register of what it names, with quotes, that
+  a person confirms before anything is written. linked-archi-view adds a
   diagram to a model file from a short spec - boxes, nesting and routed lines -
   with a preview, and draws, lists and checks the views a model has. Every write
   is verified triple by triple and checked as la-gram checks a model.

@@ -1,0 +1,17 @@
+title: An element called by several names
+sources:
+  - {file: text.txt, iri: https://example.org/acme/eval/01-several-names.txt}
+expected:
+  elements:
+    - name: Order events
+      names: [order events feed, event feed, order topic]
+      type: ApplicationComponent
+      binding: new
+      quotes: ["The order events feed went live on Monday.", "publishes every change of an order to the event feed",
+               "Payments reads the order topic, nothing else"]
+    - {name: Web shop, type: ApplicationComponent, binding: existing, quotes: ["the web shop publishes every change"]}
+    - {name: Payments, type: ApplicationComponent, binding: existing, quotes: ["And Payments reads the order topic?"]}
+  relationships:
+    - {type: Flow, from: Web shop, to: Order events,
+       quotes: ["the web shop publishes every change of an order to the event feed"]}
+    - {type: Flow, from: Order events, to: Payments, quotes: ["Payments reads the order topic, nothing else."]}

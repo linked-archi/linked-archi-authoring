@@ -1,0 +1,10 @@
+title: People and teams
+sources:
+  - {file: text.txt, iri: https://example.org/acme/eval/09-people-and-teams.txt}
+expected:
+  elements:
+    - {name: Order events, names: [order events feed], type: ApplicationComponent, binding: new,
+       quotes: ["owns the order events feed"]}
+  left_out:
+    - {name: platform team, reason: a team, quotes: ["The platform team"]}
+    - {name: Kim, reason: a person, quotes: ["Kim is its product owner"]}

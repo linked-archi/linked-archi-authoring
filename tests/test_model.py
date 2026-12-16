@@ -358,7 +358,7 @@ class AddContent(Work):
         self.assertNotIn("relationship 1", problems)
         self.assertIn("relationship 2 (Card paymnt → Web shop): from: no element named 'Card paymnt'; did you mean "
                       "'Card payment'", problems)
-        self.assertIn("relationship 3 (Card payment → ?): to: an element's name or IRI is required", problems)
+        self.assertIn("relationship 3 (Card payment → ?): to: an element's key, name or IRI is required", problems)
 
     def test_names_what_comes_from_no_source(self):
         spec = {"elements": [{"name": "Order events", "type": "ApplicationComponent", "source": ADR},
@@ -611,6 +611,15 @@ class Resolve(Work):
         self.assertEqual(found["Ordr"]["status"], "close")
         self.assertEqual([(m["name"], m["match"]) for m in found["Ordr"]["matches"]][0], ("Order", "close"))
         self.assertEqual((found["Order service"]["status"], found["Order service"]["matches"]), ("none", []))
+
+    def test_with_a_type_offers_a_name_with_a_word_more_or_less(self):
+        # "Stock figures" is not close enough to "Stock" letter by letter; of the type asked for, it has its word.
+        self.assertEqual(self.looked_up("Stock figures")["Stock figures"]["status"], "none")
+        found = self.looked_up("Stock figures", type_="DataObject")["Stock figures"]
+        self.assertEqual((found["status"], [(m["name"], m["match"]) for m in found["matches"]]),
+                         ("close", [("Stock", "close")]))
+        self.assertEqual(self.looked_up("Stock figures", type_="ApplicationComponent")["Stock figures"]["status"],
+                         "none")
 
     def test_puts_an_element_of_another_type_after_those_of_the_type(self):
         found = self.looked_up("Payment", type_="ApplicationComponent")["Payment"]

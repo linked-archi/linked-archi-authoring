@@ -1,0 +1,10 @@
+title: A negation
+sources:
+  - {file: text.txt, iri: https://example.org/acme/eval/05-a-negation.txt}
+expected:
+  elements:
+    - {name: Web shop, type: ApplicationComponent, binding: existing, quotes: ["the web shop does not call"]}
+    - {name: Warehouse, type: ApplicationComponent, binding: existing, quotes: ["call the warehouse any more"]}
+  left_out:
+    - {name: the web shop's call to the warehouse, reason: "no longer made: a removal, for a person to make in la-gram",
+       quotes: ["does not call the warehouse any more"]}

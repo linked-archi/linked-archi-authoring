@@ -1,0 +1,680 @@
+"""Tests of the register, `la-model register`, on an invented meeting about the example model.
+
+A meeting's transcript is read as the pipeline reads it: the register is started on it, the
+entries an agent would write are put in, and the commands locate the quotes, check the register,
+write the review sheet, bind the answers and write the specs, which `la-model add` and
+`la-view add` then run. Most tests write with `fix=False`; the last one runs la-gram-git when it is
+installed or $LA_GRAM_GIT names it.
+"""
+import contextlib
+import copy
+import hashlib
+import io
+import json
+import os
+import tempfile
+import unittest
+
+from linked_archi_model import cli
+from linked_archi_model.register import cut, dump, is_turn, normal
+from linked_archi_model.sources import Document
+from linked_archi_view.add import add_view
+
+from tests.test_model import NS, Work, la_gram_git_installed, read, rows
+
+IRI = "https://example.org/acme/meetings/2026-12-09-order-review.txt"
+TEXT = """Acme order review, 2026-12-09
+
+Dana: Thanks for joining. Today is about how orders leave the web shop.
+Lee: Right now the web shop writes each order and calls Payments directly.
+Dana: And the warehouse system gets a call too, for the stock.
+Lee: We want one feed instead. Every change of an order goes out once, on the order events feed.
+Sam: So Order events is a new component? It sounds like an application component to me.
+Lee: Yes. The web shop publishes to it, and Payments and the warehouse read from it.
+Dana: Should it be an interface of the web shop instead?
+Lee: No, a component of its own. It keeps the history of every change.
+Sam: The stock service, is that the warehouse?
+Lee: Not quite. The stock service is a new part inside the warehouse system, it answers what is in stock.
+Dana: Lee, can you write the decision record by Friday?
+Lee: I will.
+Sam: One more thing: we talked about a fraud check last time, but we dropped it.
+Dana: Good. That's all, thanks everyone.
+"""
+WEB_SHOP = NS + "element/82eda386-b849-5dca-90fd-b289a47a20bb"
+PAYMENTS = NS + "element/210984df-0ba5-5ed8-bb3e-b0b1f2aa2ddf"
+WAREHOUSE = NS + "element/cbf4dd54-401f-5348-aeca-03d815d44c0c"
+ORDER = NS + "element/bf8126e6-2522-57fd-8301-6aac841c7425"
+FLOW_SHOP_PAYMENTS = NS + "relationship/40227ba8-6db6-5aa7-ad45-7d5e42304681"
+
+
+def q(text, origin="source-explicit", **more):
+    return {"source": "s1", "quote": text, "origin": origin, "segment": "s1-1", **more}
+
+
+# What the agents and the coordinator write: every line of the transcript accounted for.
+ENTRIES = [
+    {"id": "e1", "kind": "element", "name": "Web shop", "type": "ApplicationComponent",
+     "evidence": [q("how orders leave the web shop")]},
+    {"id": "e2", "kind": "element", "name": "Order events", "names": ["the order events feed"],
+     "type": "ApplicationComponent", "types_considered": ["ApplicationInterface"],
+     "definition": "Publishes each change of an order once, and keeps the history of every change.",
+     "evidence": [q("Every change of an order goes out once, on the order events feed."),
+                  q("No, a component of its own."),
+                  q("It sounds like an application component to me.", "inference"),
+                  q("Should it be an interface of the web shop instead?")]},
+    {"id": "e3", "kind": "element", "name": "Payments", "type": "ApplicationComponent",
+     "evidence": [q("calls Payments directly")]},
+    {"id": "e4", "kind": "element", "name": "warehouse system", "type": "ApplicationComponent",
+     "evidence": [q("the warehouse system gets a call too")], "possibly_same_as": ["e5"]},
+    {"id": "e5", "kind": "element", "name": "Warehouse", "type": "ApplicationComponent",
+     "evidence": [q("The stock service, is that the warehouse?")], "possibly_same_as": ["e4"]},
+    {"id": "e6", "kind": "element", "name": "Stock service", "type": "ApplicationComponent",
+     "evidence": [q("The stock service is a new part inside the warehouse system, it answers what is in stock.")]},
+    {"id": "r1", "kind": "relationship", "type": "Flow", "from": "e1", "to": "e2",
+     "evidence": [q("The web shop publishes to it")]},
+    {"id": "r2", "kind": "relationship", "type": "Flow", "from": "e2", "to": "e3",
+     "evidence": [q("Payments and the warehouse read from it")]},
+    {"id": "r3", "kind": "relationship", "type": "Flow", "from": "e1", "to": "e3",
+     "evidence": [q("calls Payments directly")]},
+    {"id": "r4", "kind": "relationship", "type": "Composition", "from": "e4", "to": "e6",
+     "evidence": [q("a new part inside the warehouse system")]},
+    {"id": "x1", "kind": "left-out", "name": "Dana", "reason": "a person", "evidence": [q("Dana: Thanks for joining.")]},
+    {"id": "x2", "kind": "left-out", "name": "Write the decision record", "reason": "an action, for the meeting's record",
+     "evidence": [q("Lee, can you write the decision record by Friday?")]},
+    {"id": "x3", "kind": "left-out", "name": "Fraud check", "reason": "considered and dropped",
+     "evidence": [q("we talked about a fraud check last time, but we dropped it")]},
+]
+COVERAGE = [{"lines": [1, 1], "status": "no-record"}, {"lines": [14, 14], "status": "no-record"},
+            {"lines": [16, 16], "status": "no-record"}]
+VIEWS = [{"name": "Order events", "entries": ["e1", "e2", "e3", "r1", "r2"]}]
+
+
+class RegisterWork(Work):
+    """The example model, the meeting's transcript, and a register started on them in the run's folder."""
+
+    def setUp(self):
+        super().setUp()
+        self.text = os.path.join(self.dir, "texts", "order-review.txt")
+        os.makedirs(os.path.dirname(self.text))
+        with open(self.text, "w", encoding="utf-8") as f:
+            f.write(TEXT)
+        self.run_dir = os.path.join(self.dir, "run")
+        self.path = os.path.join(self.run_dir, "register.json")
+
+    def call(self, *argv):
+        """la-model as a person runs it: (exit code, what it printed)."""
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            code = cli.main([str(a) for a in argv])
+        return code, out.getvalue() + err.getvalue()
+
+    def json_of(self, *argv):
+        """The JSON report a command prints with --json: (exit code, the report)."""
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+            code = cli.main([str(a) for a in argv] + ["--json"])
+        return code, json.loads(out.getvalue())
+
+    def register(self, *argv):
+        """A register command on the model and the register: `check`, `review`, `bind`, `spec`."""
+        return self.call("register", argv[0], self.model, self.path, *argv[1:])
+
+    def start(self, entries=ENTRIES, coverage=COVERAGE, views=VIEWS, locate=True):
+        code, out = self.call("register", "init", self.model, self.path, "--source", self.text, IRI)
+        self.assertEqual(code, 0, out)
+        data = self.data()
+        data["entries"], data["views"] = copy.deepcopy(entries), copy.deepcopy(views)
+        data["sources"][0]["coverage"] = copy.deepcopy(coverage)
+        self.save(data)
+        if locate:
+            code, out = self.call("register", "locate", self.path)
+            self.assertEqual(code, 0, out)
+
+    def data(self):
+        with open(self.path, encoding="utf-8") as f:
+            return json.load(f)
+
+    def save(self, data):
+        with open(self.path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+
+    def entry(self, eid):
+        return next((e for e in self.data()["entries"] if e["id"] == eid), None)
+
+    def change(self, eid, **keys):
+        data = self.data()
+        e = next(e for e in data["entries"] if e["id"] == eid)
+        for k, v in keys.items():
+            if v is None:
+                e.pop(k, None)
+            else:
+                e[k] = v
+        self.save(data)
+
+    def decide_all(self):
+        for argv in (["--exact"], ["e5", "--same", "e4"], ["e2", "--new"], ["e6", "--new"]):
+            code, out = self.register("bind", *argv)
+            self.assertEqual(code, 0, out)
+
+    def problem_list(self, report):
+        return [p["message"] for p in report["problems"]]
+
+
+class LayoutAndCutting(unittest.TestCase):
+    def test_writes_json_as_a_person_reads_it(self):
+        self.assertEqual(dump({"lines": [1, 2], "status": "no-record"}), '{"lines": [1, 2], "status": "no-record"}')
+        long = {"id": "e1", "evidence": [{"source": "s1", "quote": "x" * 120}]}
+        self.assertEqual(dump(long).splitlines()[0], "{")
+        self.assertIn('  "id": "e1",', dump(long).splitlines())
+        # Keys in one order, whatever wrote them: an entry's id and kind first, its binding last.
+        data = normal({"views": [], "entries": [{"binding": {"by": "person", "state": "new"}, "name": "A", "kind": "element",
+                                                  "id": "e1", "evidence": [{"origin": "inference", "quote": "a",
+                                                                            "source": "s1"}]}], "model": "m"})
+        self.assertEqual(list(data), ["model", "entries", "views"])
+        self.assertEqual(list(data["entries"][0]), ["id", "kind", "name", "evidence", "binding"])
+        self.assertEqual(list(data["entries"][0]["binding"]), ["state", "by"])
+        self.assertEqual(list(data["entries"][0]["evidence"][0]), ["source", "quote", "origin"])
+
+    def test_knows_a_speakers_turn(self):
+        for line in ("Dana: hi", "[00:12:34] Dana: hi", "12:34 - Dana Lee (PM): so", "**Dana:** hi", "**Dana**: hi",
+                     "<v Dana>hi", "- Dana: hi", "DANA:"):
+            self.assertTrue(is_turn(line), line)
+        for line in ("https://example.org/x", "note: lower case", "The plan is: one feed", "Dana said: hi", "12:30 lunch"):
+            self.assertFalse(is_turn(line), line)
+
+    def document(self, text):
+        handle, path = tempfile.mkstemp(suffix=".txt")
+        with os.fdopen(handle, "w", encoding="utf-8") as f:
+            f.write(text)
+        self.addCleanup(os.remove, path)
+        return Document("https://example.org/acme/text.txt", path)
+
+    def test_cuts_at_speaker_turns_overlapping_by_one(self):
+        turns = [f"{'Dana' if n % 2 else 'Lee'}: " + " ".join(f"w{n}x{i}" for i in range(20)) for n in range(30)]
+        doc = self.document("\n".join(turns) + "\n")
+        parts, how = cut(doc, target=100, overlap=1)
+        self.assertEqual(how, "speaker turns")
+        self.assertEqual((parts[0][0], parts[-1][1]), (1, 30))  # every line is in a part
+        self.assertTrue(all(words <= 100 for _, _, words in parts[:-1]), parts)
+        for (a1, b1, _), (a2, b2, _) in zip(parts, parts[1:]):
+            self.assertEqual(a2, b1)  # the last turn of a part is the first of the next
+        parts, _ = cut(doc, target=100, overlap=0)
+        for (a1, b1, _), (a2, b2, _) in zip(parts, parts[1:]):
+            self.assertEqual(a2, b1 + 1)
+
+    def test_cuts_a_text_without_turns_at_its_paragraphs_and_a_long_one_at_its_lines(self):
+        paragraphs = ["# Order events", "", "One two three four five.", "Six seven.", "", "Eight nine ten.", "",
+                      "## Decision", "Eleven twelve."]
+        parts, how = cut(self.document("\n".join(paragraphs) + "\n"), target=200)
+        self.assertEqual((how, parts), ("paragraphs", [(1, 9, 17)]))
+        parts, _ = cut(self.document("\n".join(paragraphs) + "\n"), target=8, overlap=0)
+        self.assertEqual([(a, b) for a, b, _ in parts], [(1, 2), (3, 5), (6, 9)])
+        lines = [" ".join(f"w{n}x{i}" for i in range(10)) for n in range(20)]  # one paragraph of 200 words
+        parts, _ = cut(self.document("\n".join(lines) + "\n"), target=50, overlap=0)
+        self.assertEqual([(a, b) for a, b, _ in parts], [(1, 5), (6, 10), (11, 15), (16, 20)])
+
+    def test_reads_a_short_last_part_with_the_one_before(self):
+        turns = ["Dana: " + " ".join(f"w{n}x{i}" for i in range(20)) for n in range(11)]
+        parts, _ = cut(self.document("\n".join(turns) + "\n"), target=100, overlap=0)
+        self.assertEqual(parts[-1][1], 11)
+        self.assertGreater(parts[-1][1] - parts[-1][0], 0)  # turn 11 alone would be 20 words: joined to the part before
+
+
+class StartAndLocate(RegisterWork):
+    def test_starts_a_register_with_each_source_fingerprinted(self):
+        code, out = self.call("register", "init", self.model, self.path, "--source", self.text, IRI)
+        self.assertEqual(code, 0, out)
+        with open(self.text, "rb") as f:
+            digest = hashlib.sha256(f.read()).hexdigest()
+        self.assertEqual(self.data(), {"model": NS + "model", "sources": [
+            {"id": "s1", "iri": IRI, "file": "../texts/order-review.txt", "sha256": digest, "media_type": "text/plain",
+             "coverage": []}], "entries": [], "views": []})
+        self.assertIn("16 lines", out)
+        code, out = self.call("register", "init", self.model, self.path, "--source", self.text, IRI)
+        self.assertEqual(code, 2)
+        self.assertIn("exists", out)
+        code, out = self.call("register", "init", self.model, os.path.join(self.dir, "other", "register.json"),
+                              "--source", self.text, IRI + "#line=2,3")
+        self.assertEqual(code, 2)
+        self.assertIn("without a fragment", out)
+
+    def test_segments_the_sources_beside_the_register(self):
+        self.start(locate=False)
+        code, report = self.json_of("register", "segment", self.path, "--words", "200")
+        self.assertEqual(code, 0, report)
+        self.assertEqual([(s["id"], s["lines"], s["cut_at"]) for s in report["segments"]],
+                         [("s1-1", [1, 16], "speaker turns")])
+        with open(os.path.join(self.run_dir, "segments.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["segments"], report["segments"])
+        code, out = self.call("register", "segment", self.path, "--words", "20")
+        self.assertEqual(code, 2)
+        self.assertIn("--words is 200 or more", out)
+
+    def test_locates_each_quote_and_sends_back_what_it_cannot(self):
+        entries = copy.deepcopy(ENTRIES)
+        entries[0]["evidence"].append(q("the web shop"))  # three times in the text, as written
+        entries[2]["evidence"].append(q("the web shop writes each order and calls Payment directly"))  # not in it
+        self.start(entries=entries, locate=False)
+        code, report = self.json_of("register", "locate", self.path)
+        self.assertEqual(code, 1, report)
+        back = {(b["entry"], b["quote"]): b for b in report["back"]}
+        self.assertEqual(set(back), {("e1", 2), ("e3", 2)})
+        self.assertIn("3 times (3, 4, 9): quote more", back[("e1", 2)]["why"])
+        self.assertEqual(back[("e3", 2)]["closest"][0], 4)
+        self.assertEqual(self.entry("e2")["evidence"][0]["selector"], {"kind": "lines", "start": 6, "end": 6})
+        self.assertNotIn("selector", self.entry("e1")["evidence"][1])
+        # The lines an agent gave narrow a quote found several times.
+        data = self.data()
+        data["entries"][0]["evidence"][1]["selector"] = {"kind": "lines", "start": 8, "end": 8}
+        self.save(data)
+        code, report = self.json_of("register", "locate", self.path)
+        self.assertEqual([(b["entry"], b["quote"]) for b in report["back"]], [("e3", 2)])
+        self.assertEqual(self.entry("e1")["evidence"][1]["selector"], {"kind": "lines", "start": 8, "end": 8})
+
+    def test_imports_what_the_agents_found(self):
+        self.start(entries=[], coverage=[], views=[], locate=False)
+        first, second = os.path.join(self.dir, "s1-1.json"), os.path.join(self.dir, "s1-2.json")
+        with open(first, "w", encoding="utf-8") as f:
+            json.dump({"segment": "s1-1", "entries": [
+                {"id": "s1-1.e1", "kind": "element", "name": "Web shop", "type": "ApplicationComponent",
+                 "evidence": [{"source": "s1", "quote": "how orders leave the web shop", "origin": "source-explicit"}]}],
+                "coverage": [{"source": "s1", "lines": [1, 1], "status": "no-record"}]}, f)
+        with open(second, "w", encoding="utf-8") as f:
+            json.dump({"segment": "s1-2", "entries": [
+                {"id": "s1-2.e1", "kind": "element", "name": "web shop", "type": "Application Component",
+                 "evidence": [{"source": "s1", "quote": "The web shop publishes to it", "origin": "source-explicit"}]},
+                {"id": "s1-1.e1", "kind": "left-out", "name": "Dana", "reason": "a person",
+                 "evidence": [{"source": "s1", "quote": "Dana: Thanks for joining.", "origin": "source-explicit"}]}]}, f)
+        code, report = self.json_of("register", "import", self.path, first, second)
+        self.assertEqual((code, report["entries"]), (1, 0))  # one id twice: nothing is imported
+        self.assertIn("s1-2.json: s1-1.e1: the id of another entry", report["problems"][0]["message"])
+        self.assertEqual(self.data()["entries"], [])
+        with open(second, "w", encoding="utf-8") as f:
+            json.dump({"segment": "s1-2", "entries": [
+                {"id": "s1-2.e1", "kind": "element", "name": "web shop", "type": "Application Component",
+                 "evidence": [{"source": "s1", "quote": "The web shop publishes to it", "origin": "source-explicit"}]}]},
+                f)
+        code, report = self.json_of("register", "import", self.path, first, second)
+        self.assertEqual((code, report["entries"], report["coverage"]), (0, 2, 1), report)
+        self.assertEqual(report["same_name_and_type"], [["s1-1.e1", "s1-2.e1"]])
+        self.assertEqual(self.entry("s1-2.e1")["evidence"][0]["segment"], "s1-2")
+        self.assertEqual(self.data()["sources"][0]["coverage"], [{"lines": [1, 1], "status": "no-record"}])
+
+    def test_a_source_that_changed_is_a_problem(self):
+        self.start()
+        with open(self.text, "a", encoding="utf-8") as f:
+            f.write("Lee: One more line.\n")
+        code, out = self.call("register", "locate", self.path)
+        self.assertEqual(code, 1)
+        self.assertIn("changed since the register was started", out)
+        code, report = self.json_of("register", "check", self.model, self.path)
+        self.assertEqual(code, 1)
+        self.assertTrue(any("changed since the register was started" in p for p in self.problem_list(report)))
+
+
+class Check(RegisterWork):
+    def test_lists_what_is_open_apart_from_problems(self):
+        self.start()
+        code, report = self.json_of("register", "check", self.model, self.path)
+        self.assertEqual((code, report["ready"], report["problems"]), (0, False, []))
+        opened = [o["message"] for o in report["open"]]
+        self.assertEqual(sum("not decided" in o for o in opened), 6)
+        self.assertIn("e4 and e5 may be one thing: say so (la-model register bind MODEL REGISTER e4 --same e5) or "
+                      "not (la-model register bind MODEL REGISTER e4 --not-same e5)", opened)
+        self.assertEqual(report["coverage"][0]["not_covered"], [])
+        self.assertEqual(report["counts"]["quotes"], report["counts"]["located"])
+        # A relationship is not answered: it is new once its ends are decided, unless the model has it.
+        self.assertEqual(report["counts"]["relationships"], {"with ends to decide": 4})
+        self.decide_all()
+        code, report = self.json_of("register", "check", self.model, self.path)
+        self.assertEqual(report["counts"]["relationships"], {"existing": 1, "new": 3})
+
+    def test_lines_no_entry_quotes_are_open(self):
+        self.start(coverage=COVERAGE[:1])
+        code, report = self.json_of("register", "check", self.model, self.path)
+        self.assertEqual(report["coverage"][0]["not_covered"], [[14, 14], [16, 16]])
+        self.assertTrue(any(o["message"].startswith("source s1 (../texts/order-review.txt): lines 14, 16 are not "
+                                                    "accounted for") for o in report["open"]))
+        coverage = COVERAGE[:1] + [{"lines": [14, 16], "status": "omitted"}]
+        data = self.data()
+        data["sources"][0]["coverage"] = coverage
+        self.save(data)
+        code, report = self.json_of("register", "check", self.model, self.path)
+        self.assertIn("source s1: coverage 2: omitted lines say why: reason", self.problem_list(report))
+
+    def test_finds_what_la_model_add_would_refuse(self):
+        self.start()
+        self.change("e3", type="Serving")
+        self.change("e6", type="<https://meta.linked.archi/archimate3/onto#ApplicationComponent>")
+        self.change("e1", binding={"state": "existing", "iri": ORDER, "by": "person"})
+        self.change("e2", evidence=[q("Every change of an order goes out once, on the order events feed.",
+                                      selector={"kind": "lines", "start": 2, "end": 3})])
+        code, report = self.json_of("register", "check", self.model, self.path)
+        self.assertEqual(code, 1)
+        problems = self.problem_list(report)
+        self.assertTrue(any(p.startswith("e3 (Payments): type: no element type 'Serving'") for p in problems), problems)
+        self.assertTrue(any(p.startswith("e6 (Stock service): type: ") and "ArchiMate 3.2" in p for p in problems),
+                        problems)
+        self.assertIn("e1 (Web shop): bound to 'Order' (me:bf8126e6-2522-57fd-8301-6aac841c7425), a Data Object, "
+                      "and the entry says Application Component: bind it again, which takes the element's type, or "
+                      "bind another", problems)
+        self.assertIn("e2 (Order events): quote 1: not in lines 2-3 of order-review.txt; register locate places a "
+                      "quote given by lines", problems)
+        entries = {e for p in report["problems"] for e in p["entries"]}
+        self.assertEqual(entries, {"e1", "e2", "e3", "e6"})
+
+    def test_two_entries_of_one_type_and_name_are_one_or_named_apart(self):
+        entries = copy.deepcopy(ENTRIES)
+        entries[3]["name"] = "Warehouse"
+        self.start(entries=entries)
+        code, report = self.json_of("register", "check", self.model, self.path)
+        self.assertEqual(code, 0, report)  # marked possibly the same: a question for the person
+        for e in entries[3:5]:
+            e.pop("possibly_same_as")
+        self.start_again(entries)
+        code, report = self.json_of("register", "check", self.model, self.path)
+        self.assertIn("e4 and e5: each is an Application Component named 'Warehouse': make them one (la-model "
+                      "register bind MODEL REGISTER e4 --same e5), or name them apart", self.problem_list(report))
+
+    def test_relationships_one_once_their_ends_are_one_are_named_to_make_one(self):
+        entries = copy.deepcopy(ENTRIES)
+        entries.insert(10, {"id": "r5", "kind": "relationship", "type": "Composition", "from": "e5", "to": "e6",
+                            "evidence": [q("The stock service is a new part inside the warehouse system")]})
+        self.start(entries=entries)
+        code, out = self.register("bind", "e5", "--same", "e4")  # r4, from e4, is now from e5, as r5
+        self.assertEqual(code, 0, out)
+        code, report = self.json_of("register", "check", self.model, self.path)
+        self.assertEqual(code, 1, report)
+        self.assertIn("r4 and r5 are one Composition from e5 to e6: make them one (la-model register bind MODEL "
+                      "REGISTER r4 --same r5)", self.problem_list(report))
+
+    def test_a_type_considered_must_be_one_the_model_could_have(self):
+        entries = copy.deepcopy(ENTRIES)
+        entries[1]["types_considered"] = ["ApplicationService"]  # ArchiMate 3.2's: the model conforms to 4.0
+        self.start(entries=entries)
+        code, report = self.json_of("register", "check", self.model, self.path)
+        self.assertEqual(code, 1, report)
+        found = [p for p in self.problem_list(report) if p.startswith("e2 (Order events): types_considered: ")]
+        self.assertEqual(len(found), 1, self.problem_list(report))
+        self.assertIn("ArchiMate 3.2", found[0])
+
+    def start_again(self, entries):
+        os.remove(self.path)
+        self.start(entries=entries)
+
+    def test_reads_the_form_of_the_register(self):
+        entries = copy.deepcopy(ENTRIES)
+        entries[0]["colour"] = "blue"
+        entries[1]["kind"] = "thing"
+        entries[2]["evidence"] = []
+        entries[6]["to"] = "e9"
+        entries[7]["binding"] = {"state": "existing", "by": "person"}
+        entries[10]["evidence"][0]["origin"] = "heard"
+        self.start(entries=entries, locate=False)
+        code, report = self.json_of("register", "check", self.model, self.path)
+        self.assertEqual(code, 1)
+        problems = self.problem_list(report)
+        for expected in ("e1 (Web shop): unknown key 'colour'", "e2 (Order events): kind: one of element, relationship, "
+                         "left-out", "e3 (Payments): evidence: the quotes that say it", "r1 (e1 → e9): to: e9 is no "
+                         "element entry of the register", "r2 (e2 → e3): binding: an existing binding gives the IRI of "
+                         "the model's relationship", "x1 (Dana): quote 1: origin: source-explicit or inference"):
+            self.assertTrue(any(p.startswith(expected) for p in problems), (expected, problems))
+
+    def test_a_register_of_another_model_is_refused(self):
+        self.start()
+        data = self.data()
+        data["model"] = "https://example.org/acme/depot/model"
+        self.save(data)
+        code, out = self.register("check")
+        self.assertEqual(code, 1)
+        self.assertIn("model: the register is for https://example.org/acme/depot/model", out)
+
+
+class ReviewAndBind(RegisterWork):
+    def test_review_lists_the_same_name_and_type_first_and_keeps_the_candidates(self):
+        self.start()
+        code, report = self.json_of("register", "review", self.model, self.path)
+        self.assertEqual(code, 0, report)
+        self.assertEqual(report["exact"], {"e1": WEB_SHOP, "e3": PAYMENTS, "e5": WAREHOUSE})
+        self.assertEqual(report["exact_relationships"], {"r3": FLOW_SHOP_PAYMENTS})
+        self.assertEqual(report["to_decide"], ["e2", "e4", "e6"])
+        with open(os.path.join(self.run_dir, "review.md"), encoding="utf-8") as f:
+            sheet = f.read()
+        first, rest = sheet.split("## 2. To decide")
+        self.assertIn("| e1 | Web shop | Application Component | `me:82eda386-b849-5dca-90fd-b289a47a20bb`", first)
+        self.assertIn("| r3 | Flow: Web shop → Payments | `mr:40227ba8-6db6-5aa7-ad45-7d5e42304681` |", first)
+        self.assertIn("### e2: Order events (Application Component)", rest)
+        self.assertIn("1. Warehouse (Application Component) `me:cbf4dd54-401f-5348-aeca-03d815d44c0c`: a close name",
+                      rest)
+        self.assertIn("e4 “warehouse system” and e5 “Warehouse”: one thing?", rest)
+        self.assertNotIn("not decided", rest)  # the questions are asked once, not listed again as open
+        self.assertIn("`la-model register bind MODEL REGISTER e2 --existing N`, `--new` or `--left-out WHY`", rest)
+        added = rest.split("## 4. Decided, and the relationships to add")[1].split("## 5.")[0]
+        self.assertIn("- r1 Flow: Web shop → Order events: to add", added)
+        self.assertNotIn("r3", added)  # the model's, in the first list: not to add
+        self.assertIn("## 5. The views proposed\n\nKeep, change or drop", rest)
+        self.assertIn("- **Order events**: Web shop, Order events, Payments; 2 relationships", rest)
+        self.assertIn("## 6. The sources' lines", rest)
+        self.assertIn("## 7. What else is open, and problems\n\nNone.\n", rest)  # asked every time, as the others
+        self.assertEqual(self.entry("e4")["binding"], {"state": "unresolved", "candidates": [WAREHOUSE]})
+        self.assertEqual(self.entry("e6")["binding"], {"state": "unresolved", "candidates": []})
+        with open(os.path.join(self.run_dir, "resolve.json"), encoding="utf-8") as f:
+            resolved = json.load(f)
+        self.assertEqual(resolved["command"], "la-model resolve")
+        self.assertIn(["e2 (another name)"], [n["from"] for n in resolved["names"]])
+
+    def test_binds_the_answers(self):
+        self.start()
+        self.register("review")
+        code, out = self.register("bind", "--exact")
+        self.assertEqual(code, 0, out)
+        self.assertIn("r3: existing, the model's Flow mr:40227ba8-6db6-5aa7-ad45-7d5e42304681, by rule", out)
+        self.assertEqual(self.entry("e1")["binding"], {"state": "existing", "iri": WEB_SHOP, "by": "rule",
+                                                       "candidates": [WEB_SHOP]})
+        self.assertEqual(self.entry("r3")["binding"], {"state": "existing", "iri": FLOW_SHOP_PAYMENTS, "by": "rule"})
+        # A candidate by its number: the model's element is what it is, and the entry takes its type.
+        code, out = self.register("bind", "e4", "--existing", "1")
+        self.assertEqual(code, 0, out)
+        code, out = self.register("bind", "e2", "--existing", ORDER)
+        self.assertEqual(code, 0, out)
+        self.assertIn("its type is now the element's, Data Object", out)
+        e2 = self.entry("e2")
+        self.assertEqual((e2["type"], e2["types_considered"]), ("am4:DataObject", ["ApplicationInterface",
+                                                                                   "ApplicationComponent"]))
+        code, out = self.register("bind", "e2", "--new")
+        self.assertEqual(self.entry("e2")["binding"]["state"], "new")
+        code, out = self.register("bind", "e6", "--existing", "1")
+        self.assertEqual(code, 1)
+        self.assertIn("no candidate 1: the review listed none", out)
+        code, out = self.register("bind", "e6", "--left-out", "an element of another model")
+        self.assertEqual(self.entry("e6")["binding"], {"state": "left-out", "reason": "an element of another model",
+                                                       "by": "person", "candidates": []})
+        code, out = self.register("bind", "x1", "--new")
+        self.assertEqual(code, 1)
+        self.assertIn("x1 is a left-out entry", out)
+        code, out = self.register("bind", "e9", "--new")
+        self.assertEqual(code, 1)
+        code, out = self.register("bind", "--new")
+        self.assertEqual(code, 2)
+        self.assertIn("give an entry and its answer, or --exact alone", out)
+
+    def test_the_rule_leaves_what_the_person_answered(self):
+        self.start()
+        self.register("review")
+        code, out = self.register("bind", "e1", "--new")  # another web shop than the model's
+        self.assertEqual(code, 0, out)
+        code, report = self.json_of("register", "review", self.model, self.path)
+        self.assertNotIn("e1", report["exact"])
+        code, out = self.register("bind", "--exact")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("e1:", out)
+        self.assertEqual(self.entry("e1")["binding"], {"state": "new", "by": "person", "candidates": [WEB_SHOP]})
+        self.assertEqual(self.entry("e3")["binding"]["by"], "rule")
+
+    def test_makes_two_entries_one(self):
+        self.start()
+        code, out = self.register("bind", "e5", "--same", "e4")
+        self.assertEqual(code, 0, out)
+        self.assertIsNone(self.entry("e4"))
+        e5 = self.entry("e5")
+        self.assertEqual((e5["names"], e5["merged"], len(e5["evidence"])), (["warehouse system"], ["e4"], 2))
+        self.assertNotIn("possibly_same_as", e5)
+        self.assertEqual((self.entry("r4")["from"], self.entry("r4")["to"]), ("e5", "e6"))
+        code, out = self.register("bind", "e1", "--same", "r1")
+        self.assertEqual(code, 1)
+        self.assertIn("they are not one thing", out)
+
+    def test_two_entries_marked_as_possibly_one_can_be_two(self):
+        self.start()
+        code, out = self.register("bind", "e5", "--not-same", "e4")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("possibly_same_as", self.entry("e4"))
+        self.assertNotIn("possibly_same_as", self.entry("e5"))
+        code, out = self.register("bind", "e5", "--not-same", "e4")
+        self.assertEqual(code, 1)
+
+
+class Specs(RegisterWork):
+    def test_writes_nothing_while_anything_is_open(self):
+        self.start()
+        code, out = self.register("spec")
+        self.assertEqual(code, 1)
+        self.assertIn("nothing written", out)
+        self.assertFalse(os.path.exists(os.path.join(self.run_dir, "model-spec.yaml")))
+
+    def test_writes_the_model_spec_then_the_views_from_the_dry_run(self):
+        self.start()
+        self.decide_all()
+        code, report = self.json_of("register", "spec", self.model, self.path)
+        self.assertEqual(code, 0, report)
+        self.assertEqual(report["views"], [{"name": "Order events", "file": None, "waits_for": ["e2", "r1", "r2"]}])
+        spec_path = os.path.join(self.run_dir, "model-spec.yaml")
+        import yaml
+        with open(spec_path, encoding="utf-8") as f:
+            text = f.read()
+        self.assertTrue(text.startswith("# Written by la-model register spec from register.json"))
+        spec = yaml.safe_load(text)
+        self.assertEqual(spec["sources"], {"s1": {"iri": IRI, "file": "../texts/order-review.txt"}})
+        self.assertEqual([(e["key"], e["name"], e["type"]) for e in spec["elements"]],
+                         [("e2", "Order events", "am4:ApplicationComponent"),
+                          ("e6", "Stock service", "am4:ApplicationComponent")])
+        self.assertEqual(spec["elements"][0]["source"], [{"document": "s1", "lines": [n, n]} for n in (6, 7, 9, 10)])
+        self.assertEqual([(r["key"], r["type"], r["from"], r["to"]) for r in spec["relationships"]],
+                         [("r1", "am4:Flow", WEB_SHOP, "e2"), ("r2", "am4:Flow", "e2", PAYMENTS),
+                          ("r4", "am4:Composition", WAREHOUSE, "e6")])  # r3 is the model's
+
+        code, out = self.run_add(spec_path, as_json=True, outdir_name="model")
+        self.assertEqual(code, 0, out)
+        added = json.loads(out)
+        minted = {x["key"]: x["iri"] for x in added["elements"] + added["relationships"]}
+        self.assertEqual(set(minted), {"e2", "e6", "r1", "r2", "r4"})
+        self.assertEqual(rows(read(added["checked_file"]),
+                              f"SELECT ?s WHERE {{ <{minted['e2']}> prov:wasDerivedFrom ?s }} ORDER BY ?s"),
+                         [{"s": f"{IRI}#line={n - 1},{n}"} for n in (6, 7, 9, 10)])
+        report_path = os.path.join(self.run_dir, "model", "add-model-report.json")
+        code, report = self.json_of("register", "spec", self.model, self.path, "--added", report_path)
+        self.assertEqual(code, 0, report)
+        view_path = os.path.join(self.run_dir, "view-order-events.yaml")
+        with open(view_path, encoding="utf-8") as f:
+            view = yaml.safe_load(f)
+        self.assertEqual(view["nodes"], {"e1": {"element": WEB_SHOP}, "e2": {"element": minted["e2"]},
+                                         "e3": {"element": PAYMENTS}})
+        self.assertEqual(view["links"], [{"from": "e1", "to": "e2", "relationship": minted["r1"]},
+                                         {"from": "e2", "to": "e3", "relationship": minted["r2"]}])
+        self.assertEqual(report["next"][0], f"la-view add {os.path.relpath(added['checked_file'])} "
+                                            f"{os.path.relpath(view_path)} --outdir "
+                                            f"{os.path.relpath(os.path.join(self.run_dir, 'view-order-events'))}")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = add_view(added["checked_file"], view_path, os.path.join(self.run_dir, "view-order-events"), fix=False,
+                            png=False)
+        self.assertEqual(code, 0, out.getvalue())
+
+        # The register changed after the dry run: its IRIs are not the register's any more.
+        self.change("e6", definition="Answers what is in stock.")
+        code, report = self.json_of("register", "spec", self.model, self.path, "--added", report_path)
+        self.assertEqual(code, 1)
+        self.assertIn("is not what the register gives now", report["problems"][0]["message"])
+
+    def run_add(self, spec, outdir_name, **kwargs):
+        from linked_archi_model.add import add_content
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = add_content(self.model, spec, os.path.join(self.run_dir, outdir_name), fix=False, **kwargs)
+        return code, out.getvalue()
+
+    def test_a_register_that_adds_nothing_has_its_views_drawn_at_once(self):
+        entries = [e for e in copy.deepcopy(ENTRIES) if e["id"] in ("e1", "e3", "r3", "x1")]
+        self.start(entries=entries, coverage=[{"lines": [1, 16], "status": "no-record"}],
+                   views=[{"name": "Payments today", "entries": ["e1", "e3", "r3"]}])
+        code, out = self.register("bind", "--exact")
+        self.assertEqual(code, 0, out)
+        code, report = self.json_of("register", "spec", self.model, self.path)
+        self.assertEqual(code, 0, report)
+        self.assertIsNone(report["model_spec"])
+        self.assertTrue(report["next"][0].startswith(f"la-view add {os.path.relpath(self.model)} "))
+
+
+class SpecKeys(Work):
+    """la-model add's `key`: a relationship names a new element by it, and the report says what each key became."""
+
+    def test_a_relationship_names_a_new_element_by_its_key(self):
+        payments = {"key": "p1", "name": "Payments", "type": "Service"}  # the model has Payments, a component
+        by_name = {"type": "Realization", "from": NS + "element/210984df-0ba5-5ed8-bb3e-b0b1f2aa2ddf", "to": "Payments"}
+        code, out = self.run_add(self.spec({"source": IRI, "elements": [payments], "relationships": [by_name]}))
+        self.assertEqual(code, 1)
+        self.assertIn("matches 2 elements", out)
+        code, out = self.run_add(self.spec({"source": IRI, "elements": [payments], "relationships": [
+            {**by_name, "to": "p1", "key": "r1"}]}), as_json=True)
+        self.assertEqual(code, 0, out)
+        report = json.loads(out)
+        self.assertEqual(report["elements"][0]["key"], "p1")
+        self.assertEqual((report["relationships"][0]["key"], report["relationships"][0]["to"]),
+                         ("r1", report["elements"][0]["iri"]))
+
+    def test_keys_are_one_each(self):
+        code, out = self.run_add(self.spec({"source": IRI, "elements": [
+            {"key": "a", "name": "Order events", "type": "ApplicationComponent"},
+            {"key": "a", "name": "Stock service", "type": "ApplicationComponent"},
+            {"key": "c", "name": "Fraud check", "type": "Nonsense"}],
+            "relationships": [{"type": "Flow", "from": "Web shop", "to": "c"}]}))
+        self.assertEqual(code, 1)
+        self.assertIn("element 2: key 'a' is element 1's too", out)
+        self.assertIn("to: c is the key of element 3, which has a problem", out)
+
+
+class ResolveARegister(RegisterWork):
+    def test_looks_up_the_names_of_a_registers_elements(self):
+        self.start()
+        self.register("bind", "e6", "--left-out", "an element of another model")
+        code, report = self.json_of("resolve", self.model, "--from", self.path)
+        self.assertEqual(code, 0, report)
+        names = {n["name"]: n for n in report["names"]}
+        self.assertEqual((names["Web shop"]["from"], names["Web shop"]["status"]), (["e1"], "one"))
+        self.assertEqual(names["the order events feed"]["from"], ["e2 (another name)"])
+        self.assertNotIn("Stock service", names)
+
+
+@unittest.skipUnless(la_gram_git_installed(), "la-gram-git is not installed and $LA_GRAM_GIT is not set")
+class WithLaGramGit(RegisterWork):
+    def test_what_a_register_adds_and_draws_passes_la_gram_git_check(self):
+        from linked_archi_model.add import add_content
+        self.start()
+        self.decide_all()
+        code, out = self.register("spec")
+        self.assertEqual(code, 0, out)
+        outdir = os.path.join(self.run_dir, "model")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = add_content(self.model, os.path.join(self.run_dir, "model-spec.yaml"), outdir)
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertIn("la-gram-git check: passed", out.getvalue())
+        code, out = self.register("spec", "--added", os.path.join(outdir, "add-model-report.json"))
+        self.assertEqual(code, 0, out)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = add_view(os.path.join(outdir, "acme-shop.new.trig"), os.path.join(self.run_dir, "view-order-events.yaml"),
+                            os.path.join(self.run_dir, "view-order-events"), out=self.model, png=False)
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertIn("la-gram-git check: passed", out.getvalue())
+        self.assertEqual(rows(read(self.model), 'SELECT ?v WHERE { ?v skos:prefLabel "Order events"@en ; a arch:View }')
+                         [0].keys(), {"v"})
+
+
+if __name__ == "__main__":
+    unittest.main()
+

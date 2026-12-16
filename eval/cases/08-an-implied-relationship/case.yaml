@@ -1,0 +1,14 @@
+title: A relationship implied, not stated
+sources:
+  - {file: text.txt, iri: https://example.org/acme/eval/08-an-implied-relationship.txt}
+expected:
+  elements:
+    - {name: Order events, names: [order events feed], type: ApplicationComponent, binding: new,
+       quotes: ["to the order events feed"]}
+    - {name: Web shop, type: ApplicationComponent, binding: existing, quotes: ["The web shop publishes each change"]}
+    - {name: Payments, type: ApplicationComponent, binding: existing, quotes: ["Payments now learns of new orders"]}
+  relationships:
+    - {type: Flow, from: Web shop, to: Order events,
+       quotes: ["publishes each change of an order to the order events feed"]}
+    - {type: Flow, from: Order events, to: Payments, origin: inference,
+       quotes: ["Payments now learns of new orders from there."]}

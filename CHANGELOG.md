@@ -9,6 +9,44 @@ publishes that text on GitHub when the version is tagged.
 
 ## [Unreleased]
 
+### Added
+
+- `la-model register` reads a long text into a model, in steps a person confirms. A transcript,
+  minutes or a set of decision records is read in parts into one register, `register.json`: each
+  element, relationship or thing left out that the text names, with the quotes that say it. A
+  binding records what each entry is: an element of the model, a new one, or left out with a
+  reason, and who decided. Its commands:
+  - `init` starts a register for a model and its source files, each fingerprinted;
+  - `segment` cuts each source at speaker turns or paragraphs into parts of about 2,000 words,
+    for agents to read;
+  - `import` adds the agents' candidates files;
+  - `locate` finds the lines of each quote, and lists the quotes it cannot place, to send back;
+  - `check` lists problems (a type of no metamodel the model conforms to, also among the types an
+    entry considered, a binding to an element of another type, two entries of one type and name, a
+    quote not where it says) apart from what is still open: an entry not decided, entries possibly
+    the same, lines no one accounted for. A message that suggests an answer gives its command;
+  - `review` writes `review.md` for the person: first the entries with the name and type of one
+    element of the model, to accept together, then each entry to decide with its quotes and
+    candidates, the relationships to add, the views proposed and the sources' lines;
+  - `bind` writes an answer back: existing, new, left out, or two entries made one; `--exact`
+    accepts the first list, and leaves an entry already answered as it is;
+  - `spec` writes, from a register with nothing open, `model-spec.yaml`, every quote a part of its
+    document, and then, from the dry run of `la-model add`, a spec for each view, by IRI.
+
+  The references `register.md` and `pipeline.md` describe the file and the run.
+- `la-model add` takes a `key` for each entry of a spec. A relationship's `from` or `to` can name
+  a new element by its key, also when the model has an element of the same name, and the JSON
+  report gives each key with the IRI minted for it.
+- `la-model resolve --from` reads a register: each element entry's names, with its type.
+
+### Changed
+
+- `la-model resolve --type` offers as close an element of that type whose name has a word more
+  or less than the name looked up: Stock for "Stock figures", a name too long to be close to it
+  letter by letter.
+- A relationship's end that is missing is reported as "an element's key, name or IRI is
+  required".
+
 ## [0.3.0] - 2026-12-16
 
 ### Added

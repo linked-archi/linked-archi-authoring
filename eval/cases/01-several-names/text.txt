@@ -1,0 +1,4 @@
+Dana: The order events feed went live on Monday.
+Lee: From now on the web shop publishes every change of an order to the event feed.
+Sam: And Payments reads the order topic?
+Lee: Yes, Payments reads the order topic, nothing else.

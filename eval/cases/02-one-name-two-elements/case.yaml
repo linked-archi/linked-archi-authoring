@@ -1,0 +1,14 @@
+title: One name, two elements of the model
+sources:
+  - {file: text.txt, iri: https://example.org/acme/eval/02-one-name-two-elements.txt}
+# The model has two Application Components named Orbit (model.yaml): the name alone binds neither.
+model_spec: model.yaml
+expected:
+  elements:
+    - {name: Orbit, type: ApplicationComponent, binding: {existing: invoicing},
+       quotes: ["The invoices come from Orbit, the invoicing one"]}
+    - {name: Payments, type: ApplicationComponent, binding: existing, quotes: ["Orbit sends each invoice to Payments."]}
+  relationships:
+    - {type: Flow, from: Orbit, to: Payments, binding: existing, quotes: ["Orbit sends each invoice to Payments."]}
+  left_out:
+    - {name: the route planner, reason: "not meant: the other Orbit", quotes: ["not the route planner"]}
