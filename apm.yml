@@ -9,13 +9,16 @@ $schema: https://microsoft.github.io/apm/specs/schemas/manifest-v0.1.schema.json
 name: linked-archi-authoring
 # Quoted, so that YAML cannot read it as a number. Repeated as metadata.version in each
 # SKILL.md, the only version an installed skill carries.
-version: "0.1.0"
+version: "0.2.0"
 description: >-
   Agent Skills for writing Linked.Archi architecture models in the form the
-  la-gram modeller reads and writes. linked-archi-view adds a diagram to a model
-  file from a short spec - boxes, nesting and routed lines - with a preview,
-  integrity checks and a write verified triple by triple, and draws, lists and
-  checks the views a model has.
+  la-gram modeller reads and writes. linked-archi-model adds elements and
+  relationships to a model file from a short spec, each marked Proposed and
+  derived from its source, with types checked against the model's metamodels
+  and duplicates refused, and starts new model files. linked-archi-view adds a
+  diagram to a model file from a short spec - boxes, nesting and routed lines -
+  with a preview, and draws, lists and checks the views a model has. Every write
+  is verified triple by triple and checked as la-gram checks a model.
 author: Kalin Maldzhanski
 license: Apache-2.0
 # No `type:` and no `targets:`. The layout, skills/<name>/SKILL.md, says what the package
@@ -28,10 +31,11 @@ keywords:
   - la-gram
   - diagrams
 includes:
+  - skills/linked-archi-model/
   - skills/linked-archi-view/
 dependencies:
   apm: []
-  # No MCP server: the skill works on the model file it is given.
+  # No MCP server: each skill works on the model file it is given.
   mcp: []
 # No `scripts:`. `apm run` runs in the consumer's project, where this repository's tests and
 # tools do not exist; the commands for working on the package are Makefile targets.

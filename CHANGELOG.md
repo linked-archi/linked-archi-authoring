@@ -9,6 +9,33 @@ publishes that text on GitHub when the version is tagged.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-16
+
+### Added
+
+- The `linked-archi-model` skill and its command, `la-model`:
+  - `add` adds elements and relationships to a model file from a short YAML or JSON spec. It
+    is a dry run until `--write` or `--out`. It checks each element's and relationship's type
+    against the metamodels the model conforms to, and finds each end, folder and source by
+    name or IRI, with the closest names when it cannot. It refuses a second element of a type
+    and name the model has, and a second relationship of a type between the same two elements,
+    unless the spec says `duplicate: true`.
+  - Everything `add` writes is marked `arch:approvalState arch:Proposed`, for a person to
+    approve, and `prov:wasDerivedFrom` its source: a decision record, a document, the part of a
+    recording where it was said, or a concept of the model. The report names each entry without
+    a source.
+  - `add` writes, lays out, compares and checks the file as `la-view add` does, and records its
+    edit as la-gram records its own; `--agent IRI` attributes what it adds to the agent that
+    ran it. It warns when the model has no drawing, since la-gram then places every element in a
+    grid on its first diagram, with the relationships between them, as it opens the model.
+  - `new` starts a model file as la-gram starts one: the model, its namespace and prefix, the
+    metamodels it conforms to, and an empty first diagram. It never writes over a file.
+  - `inventory` lists a model's elements, relationships and folders; `--find TEXT` lists what a
+    name could mean in it. `doctor` shows what the command runs with.
+- `element-types.json`: the element types of the metamodels la-gram bundles, and the namespaces
+  of each metamodel, with the tool that builds it. `make forms` builds it with the relationship
+  table.
+
 ## [0.1.0] - 2026-12-16
 
 The first release.
@@ -47,5 +74,6 @@ The first release.
   class of the metamodels la-gram bundles, and the license of each namespace they come from,
   with the tool that builds it.
 
-[Unreleased]: https://github.com/linked-archi/linked-archi-authoring/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/linked-archi/linked-archi-authoring/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/linked-archi/linked-archi-authoring/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/linked-archi/linked-archi-authoring/releases/tag/v0.1.0

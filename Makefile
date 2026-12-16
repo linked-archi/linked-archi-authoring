@@ -3,7 +3,8 @@
 
 PY      ?= python3
 SCRIPTS := skills/linked-archi-view/scripts
-PYPATH  := PYTHONPATH=$(SCRIPTS)
+MODEL_SCRIPTS := skills/linked-archi-model/scripts
+PYPATH  := PYTHONPATH=$(SCRIPTS):$(MODEL_SCRIPTS)
 SKILLS_DIR ?= $(HOME)/.kiro/skills
 # Maintainer-only: a checkout of @linked.archi/kernel, whose assets/ folder holds the
 # metamodels la-gram bundles. `make forms` reads them; a consumer never needs it.
@@ -18,10 +19,10 @@ help:
 	@echo "                when la-gram-git is on PATH or LA_GRAM_GIT names it"
 	@echo "test-quiet      run the tests (summary only)"
 	@echo "skills          validate SKILL.md frontmatter and links"
-	@echo "doctor          show what la-view runs with"
+	@echo "doctor          show what la-view and la-model run with"
 	@echo "install-local   symlink the skill directories into SKILLS_DIR ($(SKILLS_DIR))"
 	@echo "uninstall-local remove those symlinks"
-	@echo "forms           rebuild relationship-forms.json from a kernel checkout"
+	@echo "forms           rebuild relationship-forms.json and element-types.json from a kernel checkout"
 	@echo "                (KERNEL=path, default $(KERNEL))"
 	@echo "example         rebuild the example model, lay it out and check it with la-gram-git"
 	@echo "version         print the manifest version"
@@ -43,6 +44,8 @@ skills:
 
 doctor:
 	$(PY) $(SCRIPTS)/la-view doctor
+	@echo
+	$(PY) $(MODEL_SCRIPTS)/la-model doctor
 
 # Installation links exactly what is committed. It never generates or copies runtime.
 install-local:
@@ -65,8 +68,9 @@ uninstall-local:
 	  elif [ -d "$(SKILLS_DIR)/$$name" ]; then echo "  SKIPPED $$name: real directory"; fi; \
 	done
 
-# Maintainer-only, and it says so rather than failing on a missing path: the table is
-# committed, and the skill never reads an ontology at run time.
+# Maintainer-only, and it says so rather than failing on a missing path: the tables are
+# committed, and a skill never reads an ontology at run time. Each skill has its own copy of
+# the forms table, as of the modules that read it; a test holds the copies the same.
 KERNEL_VERSION = $(shell $(PY) -c "import json;print(json.load(open('$(KERNEL)/package.json'))['version'])" 2>/dev/null)
 
 forms:
@@ -76,6 +80,9 @@ forms:
 	  echo "  override:   make forms KERNEL=/path/to/kernel"; \
 	  exit 1; }
 	$(PY) tools/build_relationship_forms.py "$(KERNEL)/assets" \
+	  --source "@linked.archi/kernel $(KERNEL_VERSION), assets/"
+	cp skills/linked-archi-view/assets/relationship-forms.json skills/linked-archi-model/assets/
+	$(PY) tools/build_element_types.py "$(KERNEL)/assets" \
 	  --source "@linked.archi/kernel $(KERNEL_VERSION), assets/"
 
 # Writes the committed example model, then runs la-gram-git fix and check on it. The model

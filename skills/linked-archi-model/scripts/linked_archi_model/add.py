@@ -1,0 +1,401 @@
+"""Add elements and relationships to a model file from a YAML or JSON spec: a dry run unless --write or --out.
+
+The spec (references/spec-format.md) lists the elements and relationships to add and what they
+come from. The command finds what each entry refers to — an element or relationship type of a
+metamodel the model conforms to, an element by name, a folder, a source — and refuses a second
+element of a type and name the model has, or a second relationship of a type between the same
+two elements, unless the spec says it is meant. It plans the statements la-gram writes for each,
+and then, as `la-view add`:
+
+  1. writes the changed model into the work directory and has `la-gram-git fix` put it in
+     la-gram's form;
+  2. reads it back and proves that exactly the planned statements were added, and that nothing was
+     removed but the record of an earlier edit that this one replaces;
+  3. runs `la-gram-git check` on it and on the model, and lists what the change adds.
+
+Only when all of that passes, and --write or --out is given, is the file put in place. What it
+adds is marked `arch:approvalState arch:Proposed`, for a person to approve, and
+`prov:wasDerivedFrom` its source. Nothing the model holds is changed or removed.
+"""
+import json
+import os
+
+import pyoxigraph as ox
+
+from . import provenance, writer
+from .elements import Contents, ElementTypes, iri_like, key, namespace, resolve
+from .forms import Forms, forms_of, model_relationship_types, resolve_type
+from .rdf import ARCH, DCT, PROV, RDF, SKOS, ModelError, ModelFile, literal, local, mint, nn, sparql_string, triples
+
+REPORT = "add-model-report.txt"
+SPEC_KEYS = {"source", "lang", "elements", "relationships"}
+ELEMENT_KEYS = {"name", "type", "definition", "folder", "source", "duplicate"}
+RELATIONSHIP_KEYS = {"type", "from", "to", "definition", "source", "duplicate"}
+
+
+def load_spec(path):
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    if path.endswith((".yaml", ".yml")):
+        try:
+            import yaml
+        except ImportError:
+            raise ModelError("PyYAML is not installed: install it, or write the spec as JSON") from None
+        spec = yaml.safe_load(text)
+    else:
+        spec = json.loads(text)
+    if not isinstance(spec, dict):
+        raise ModelError(f"{path}: a spec is a mapping with elements and relationships")
+    return spec
+
+
+def add_content(model_path, spec_path, outdir, write=False, out=None, fix=True, agent=None):
+    """Run the command; returns the exit code (0 written or would be, 1 problems found).
+
+    `agent` is the IRI of the agent that runs the skill, named in the record of the edit.
+    """
+    os.makedirs(outdir, exist_ok=True)
+    spec = load_spec(spec_path)
+    model = ModelFile(model_path)
+    writer.clear(model, outdir, os.path.join(outdir, REPORT))
+    agent = _agent(model, agent) if agent else None
+    forms, table, contents = Forms(), ElementTypes(), Contents(model)
+    c = model.compact
+    problems, warnings = [], []
+    planned = []  # (subject, predicate, object, graph kind)
+
+    def add(s, p, o, kind="semantic"):
+        planned.append((nn(s), nn(p), o if not isinstance(o, str) else nn(o), kind))
+
+    for k in sorted(set(spec) - SPEC_KEYS):
+        problems.append(f"unknown key {k!r}: a spec has {', '.join(sorted(SPEC_KEYS))}")
+    lang = spec.get("lang") or model.lang
+    element_specs = _entries(spec, "elements", problems)
+    relationship_specs = _entries(spec, "relationships", problems)
+    if not element_specs and not relationship_specs and not problems:
+        problems.append("the spec adds nothing: give elements or relationships")
+    unknown = table.unknown_metamodels(model)
+    if unknown:
+        warnings.append(f"the model conforms to {', '.join(c(m) for m in unknown)}, which la-gram does not bundle: "
+                        "a type of it is given by IRI, and is not checked")
+
+    # -- elements
+    new_elements = []
+    for i, e in enumerate(element_specs, 1):
+        where = f"element {i}"
+        if not isinstance(e, dict):
+            problems.append(f"{where}: an element is a mapping with name and type")
+            continue
+        for k in sorted(set(e) - ELEMENT_KEYS):
+            problems.append(f"{where}: unknown key {k!r}: an element has {', '.join(sorted(ELEMENT_KEYS))}")
+        label = e.get("name")
+        if not isinstance(label, str) or not label.strip() or "\n" in label.strip():
+            problems.append(f"{where}: name is required, one line of text")
+            continue
+        label = label.strip()
+        where = f"element {i} ({label})"
+        type_iri, why, warning = resolve(model, table, contents, e.get("type"))
+        if why:
+            problems.append(f"{where}: {why}")
+            continue
+        if warning:
+            warnings.append(f"{where}: {warning}")
+        meant = e.get("duplicate") is True
+        same = [x for x in contents.elements if x["type"] == type_iri and key(x["label"]) == key(label)]
+        if same and not meant:
+            # Left out, so that a relationship naming it finds the model's element alone.
+            problems.append(f"{where}: the model has {_a(table.label(type_iri))} named {same[0]['label']!r}, "
+                            f"{c(same[0]['iri'])}: refer to it by name, or set duplicate: true if another is meant")
+            continue
+        earlier = [x for x in new_elements if x["type"] == type_iri and key(x["label"]) == key(label)]
+        if earlier and not meant:
+            problems.append(f"{where}: element {earlier[0]['n']} of the spec is {_a(table.label(type_iri))} of that "
+                            "name too: set duplicate: true if two are meant")
+            continue
+        others = sorted({table.label(x["type"]) for x in contents.elements
+                         if key(x["label"]) == key(label) and x["type"] and x["type"] != type_iri})
+        if others:
+            warnings.append(f"{where}: the model has an element of that name already, "
+                            f"{' and '.join(_a(o) for o in others)}: is the new one another thing?")
+        definition = e.get("definition")
+        if definition is not None and (not isinstance(definition, str) or not definition.strip()):
+            problems.append(f"{where}: definition is text")
+            definition = None
+        folder = None
+        if e.get("folder") is not None:
+            folder, why = _folder(model, e["folder"])
+            if why:
+                problems.append(f"{where}: {why}")
+        new_elements.append({"n": i, "label": label, "type": type_iri, "iri": mint(model.namespace, "element"),
+                             "definition": definition.strip() if definition else None, "folder": folder,
+                             "sources": e.get("source", spec.get("source")), "where": where})
+
+    # -- relationships
+    new_rels = []
+    spaces, used_types = table.spaces(model), set(model_relationship_types(model))
+    for i, r in enumerate(relationship_specs, 1):
+        where = f"relationship {i}"
+        if not isinstance(r, dict):
+            problems.append(f"{where}: a relationship is a mapping with type, from and to")
+            continue
+        for k in sorted(set(r) - RELATIONSHIP_KEYS):
+            problems.append(f"{where}: unknown key {k!r}: a relationship has {', '.join(sorted(RELATIONSHIP_KEYS))}")
+        where = f"relationship {i} ({r.get('from') or '?'} → {r.get('to') or '?'})"
+        if not r.get("type"):
+            problems.append(f"{where}: type is required")
+            continue
+        rtype, why = resolve_type(model, forms, r["type"])
+        if why:
+            problems.append(f"{where}: {why}")
+            continue
+        if namespace(rtype) in table.known and namespace(rtype) not in spaces and rtype not in used_types:
+            # Checked here as an element's type is: no shape of the model's metamodels names the class,
+            # so la-gram-git check passes a relationship of it.
+            problems.append(f"{where}: {c(rtype)} is a relationship type of {', '.join(table.metamodels_of(rtype))}, "
+                            f"which the model does not conform to (it conforms to {table.conforms_to(model)})")
+            continue
+        ends = []
+        for side in ("from", "to"):
+            iri, why = _end(model, contents, new_elements, r.get(side))
+            if why:
+                problems.append(f"{where}: {side}: {why}")
+            ends.append(iri)
+        if None in ends:
+            continue
+        source, target = ends
+        predicate, pointer, w = forms_of(model, forms, rtype)
+        warnings += [f"{where}: {x}" for x in w]
+        if not predicate:
+            problems.append(f"{where}: which predicate a {local(rtype)} stands for is not known: it is in no "
+                            "metamodel la-gram bundles, and no relationship of the model has it")
+            continue
+        meant = r.get("duplicate") is True
+        same = [x for x in contents.relationships
+                if x["type"] == rtype and x["source"] == source and x["target"] == target]
+        if same and not meant:
+            problems.append(f"{where}: the model has this {local(rtype)} already, {c(same[0]['iri'])}: "
+                            "set duplicate: true if another is meant")
+        earlier = [x for x in new_rels if x["type"] == rtype and (x["source"], x["target"]) == (source, target)]
+        if earlier and not meant:
+            problems.append(f"{where}: relationship {earlier[0]['n']} of the spec is the same: set duplicate: true "
+                            "if two are meant")
+        definition = r.get("definition")
+        if definition is not None and (not isinstance(definition, str) or not definition.strip()):
+            problems.append(f"{where}: definition is text")
+            definition = None
+        new_rels.append({"n": i, "type": rtype, "source": source, "target": target, "predicate": predicate,
+                         "pointer": pointer, "iri": mint(model.namespace, "relationship"),
+                         "definition": definition.strip() if definition else None,
+                         "sources": r.get("source", spec.get("source")), "where": where})
+
+    # -- sources
+    unsourced = []
+    for entry in new_elements + new_rels:
+        entry["sources"], whys = _sources(model, contents, new_elements, entry["sources"])
+        problems += [f"{entry['where']}: source: {why}" for why in whys]
+        if not entry["sources"] and not whys:
+            unsourced.append(entry["where"])
+    if unsourced:
+        warnings.append(f"{len(unsourced)} added without a source (prov:wasDerivedFrom): {'; '.join(unsourced)}. "
+                        "Give source: for the change or the entry: the decision, document or recording it comes from")
+
+    extra = [{"iri": x["iri"], "label": x["label"]} for x in new_elements]
+    report = [f"model: {model.label(model.model_iri)} ({os.path.basename(model.path)}), conforms to "
+              + (", ".join(table.metamodels.get(m, {}).get("label", c(m)) for m in model.metamodels) or "no metamodel"),
+              f"elements to add: {len(new_elements)}  relationships to add: {len(new_rels)}"]
+    for x in new_elements:
+        place = f", in {_folder_name(model, x['folder'])}" if x["folder"] else ""
+        report.append(f"  + {table.label(x['type'])} {x['label']!r} {c(x['iri'])}{place}")
+    for x in new_rels:
+        report.append(f"  + {local(x['type'])}: {contents.label(x['source'], extra)} → "
+                      f"{contents.label(x['target'], extra)} {c(x['iri'])}")
+    if problems:
+        return _finish(outdir, report, problems, warnings)
+
+    # -- the statements la-gram would write for them
+    for x in new_elements:
+        E = x["iri"]
+        add(E, RDF + "type", x["type"])
+        add(E, SKOS + "prefLabel", literal(x["label"], lang=lang))
+        add(E, ARCH + "inModel", model.model_iri)
+        if x["definition"]:
+            add(E, SKOS + "definition", literal(x["definition"], lang=lang))
+        # What the skill adds is a proposal, for a person to approve or take out.
+        add(E, ARCH + "approvalState", ARCH + "Proposed")
+        if x["folder"]:
+            add(E, DCT + "isPartOf", x["folder"], "model")
+        for s in x["sources"]:
+            add(E, PROV + "wasDerivedFrom", s, "provenance")
+    for x in new_rels:
+        R = x["iri"]
+        add(R, RDF + "type", x["type"])
+        add(R, ARCH + "source", x["source"])
+        add(R, ARCH + "target", x["target"])
+        add(R, ARCH + "inModel", model.model_iri)
+        add(R, ARCH + "approvalState", ARCH + "Proposed")
+        add(x["source"], x["pointer"], R)
+        add(x["source"], x["predicate"], x["target"])
+        add(R, RDF + "reifies", ox.Triple(nn(x["source"]), nn(x["predicate"]), nn(x["target"])))
+        if x["definition"]:
+            add(R, SKOS + "definition", literal(x["definition"], lang=lang))
+        for s in x["sources"]:
+            add(R, PROV + "wasDerivedFrom", s, "provenance")
+
+    new_store = ox.Store()
+    new_store.extend(model.store)
+    new_store.extend(ox.Quad(s, p, o, model.graph(kind)) for s, p, o, kind in planned)
+    # Recorded as la-gram records an edit: what changed, when, with what.
+    activity, stamped, stamps, replaced = provenance.stamp(model, new_store, [(s, p, o) for s, p, o, _ in planned],
+                                                           agent=agent)
+    for t in replaced:
+        for q in list(new_store.quads_for_pattern(t.subject, t.predicate, t.object)):
+            new_store.remove(q)
+    new_store.extend(ox.Quad(s, p, o, model.graph(kind)) for s, p, o, kind in stamps)
+    expected = {ox.Triple(s, p, o) for s, p, o, _ in planned + stamps} - triples(model.store)
+    expected_removed = set(replaced) & triples(model.store)
+    report.append(f"statements planned: {len(expected)} new, {len(expected_removed)} replaced")
+    by = f"by {c(agent)} " if agent else ""
+    report.append(f"recorded as an edit {by}with {provenance.NAME} {provenance.__version__}: {c(activity)}, "
+                  f"on {len(stamped)} concepts (the model, what it adds, and the elements a relationship starts at)")
+    report.append("everything added is marked Proposed, for a person to approve"
+                  + (f", and attributed to {c(agent)}" if agent else ""))
+    if new_elements and not model.ask("ASK { ?n a av:ArchNode }"):
+        warnings.append("the model has no drawing: la-gram, when it opens it, places every element in a grid on its "
+                        "first diagram, with the relationships between them, and saves them so. Draw a view of what "
+                        "matters with la-view first, or tell the user")
+
+    written = writer.write_checked(model, new_store, expected, outdir, fix=fix, check=fix,
+                                   expected_removed=expected_removed)
+    report += written.report
+    problems += written.problems
+    warnings += written.warnings
+    if not problems:
+        target = model_path if write else out
+        if target:
+            writer.install(written, target)
+            report.append(f"WRITTEN: {target}")
+        else:
+            report.append(f"dry run: the model is unchanged; the checked result is {written.path} "
+                          "(run again with --write, or --out FILE)")
+    return _finish(outdir, report, problems, warnings)
+
+
+def _a(name):
+    """The name with its article: a Data Object, an Application Component."""
+    return f"{'an' if name[:1].lower() in 'aeiou' else 'a'} {name}"
+
+
+def _entries(spec, name, problems):
+    value = spec.get(name)
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        problems.append(f"{name} is a list")
+        return []
+    return value
+
+
+def _end(model, contents, new_elements, ref):
+    """The element a relationship's end means: (IRI, None) or (None, why).
+
+    A name is looked for among the elements the spec adds and the model's, as written, then as a
+    person reads it; an IRI or prefix:local must be one of them, or another concept of the model.
+    """
+    if ref is None or not str(ref).strip():
+        return None, "an element's name or IRI is required"
+    ref = str(ref).strip()
+    extra = [{"iri": x["iri"], "label": x["label"]} for x in new_elements]
+    if iri_like(model, ref):
+        try:
+            iri = model.expand(ref)
+        except ModelError as e:
+            return None, str(e)
+        if iri in {x["iri"] for x in extra} or model.exists(iri):
+            return iri, None
+        return None, f"{ref} is not in the model"
+    found = contents.named(ref, extra)
+    if len(found) == 1:
+        return found[0]["iri"], None
+    if found:
+        return None, (f"the name {ref!r} matches {len(found)} elements "
+                      f"({', '.join(model.compact(x['iri']) for x in found)}): give its IRI")
+    close = contents.similar(ref, extra=extra)
+    return None, f"no element named {ref!r}" + (f"; did you mean {', '.join(repr(n) for n in close)}?" if close else "")
+
+
+def _sources(model, contents, new_elements, value):
+    """The IRIs an entry is derived from, and why any could not be read.
+
+    A source is an IRI — a decision record, a document, a recording with its time range
+    (`…#t=754,812`) — or prefix:local, or a concept of the model by name, such as a decision.
+    """
+    if value is None or value == "" or value == []:
+        return [], []
+    refs = value if isinstance(value, list) else [value]
+    found, whys = [], []
+    extra = [{"iri": x["iri"], "label": x["label"]} for x in new_elements]
+    for ref in refs:
+        if not isinstance(ref, str) or not ref.strip():
+            whys.append(f"{ref!r} is not an IRI or a name")
+            continue
+        ref = ref.strip()
+        if iri_like(model, ref):
+            try:
+                found.append(model.expand(ref))
+            except ModelError as e:
+                whys.append(str(e))
+            continue
+        named = contents.named(ref, extra) or [{"iri": r["c"]} for r in model.select(
+            f"SELECT DISTINCT ?c WHERE {{ ?c skos:prefLabel ?l ; arch:inModel ?m FILTER(STR(?l) = {sparql_string(ref)}) }}")]
+        if len(named) == 1:
+            found.append(named[0]["iri"])
+        elif named:
+            whys.append(f"the name {ref!r} matches {len(named)} concepts: give its IRI")
+        else:
+            whys.append(f"{ref!r} is no IRI, and no concept of the model is named so")
+    return list(dict.fromkeys(found)), whys
+
+
+def _folder(model, ref):
+    """A folder of the model, by name or IRI: (IRI, None) or (None, why)."""
+    rows = model.select(f"""SELECT DISTINCT ?f WHERE {{ ?f a arch:Folder .
+        {{ ?f schema:name ?n }} UNION {{ ?f <http://schema.org/name> ?n }} UNION {{ ?f skos:prefLabel ?n }}
+        FILTER(STR(?n) = {sparql_string(str(ref))}) }}""")
+    if len(rows) == 1:
+        return rows[0]["f"], None
+    if len(rows) > 1:
+        return None, f"{len(rows)} folders are named {ref!r}: give the folder's IRI"
+    if iri_like(model, ref):
+        iri = model.expand(ref)
+        if model.ask(f"ASK {{ <{iri}> a arch:Folder }}"):
+            return iri, None
+    names = sorted({r["n"] for r in model.select("""SELECT ?n WHERE { ?f a arch:Folder .
+        { ?f schema:name ?n } UNION { ?f <http://schema.org/name> ?n } UNION { ?f skos:prefLabel ?n } }""")})
+    return None, (f"folder {ref!r} is no folder of the model"
+                  + (f" (it has: {', '.join(repr(n) for n in names)})" if names else " (it has none)"))
+
+
+def _folder_name(model, iri):
+    """A folder's name: la-gram writes it as schema:name, which model.label does not read."""
+    rows = model.select(f"""SELECT ?n WHERE {{ {{ <{iri}> schema:name ?n }} UNION {{ <{iri}> <http://schema.org/name> ?n }}
+        UNION {{ <{iri}> skos:prefLabel ?n }} }} ORDER BY ?n""")
+    return rows[0]["n"] if rows else local(iri)
+
+
+def _agent(model, ref):
+    """The agent's IRI: a full IRI, <IRI>, or prefix:local. Not a bare name, which would be one of the model's."""
+    if ":" not in str(ref):
+        raise ModelError(f"the agent is named by an IRI, such as https://example.org/agents/drafter, not {ref!r}")
+    return model.expand(ref)
+
+
+def _finish(outdir, report, problems, warnings):
+    report = report + ["warnings:"] + ([f"  - {w}" for w in warnings] or ["  none"])
+    if problems:
+        report += ["problems:"] + [f"  - {p}" for p in problems]
+    path = os.path.join(outdir, REPORT)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(report) + "\n")
+    print("\n".join(report))
+    print(f"report: {path}")
+    return 1 if problems else 0

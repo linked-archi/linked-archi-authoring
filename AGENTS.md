@@ -20,13 +20,20 @@
   `{namespace}{kind}/{uuid}`; boxes and lines are `{view}#node-{uuid}` and `{view}#link-{uuid}`;
   parts of a line are named after it. A name that exists is never changed.
 - **The metamodel is data.** What a relationship class is written as comes from
-  `assets/relationship-forms.json`, built from the ontologies by `tools/build_relationship_forms.py`
-  (`make forms`): don't edit the table by hand, and don't code a modelling language's rules.
+  `assets/relationship-forms.json`, built from the ontologies by `tools/build_relationship_forms.py`,
+  and which element types a model may have from linked-archi-model's `assets/element-types.json`,
+  built by `tools/build_element_types.py`. `make forms` builds both: don't edit a table by hand,
+  and don't code a modelling language's rules.
 - **Dry run first.** A command that changes a model writes to its work folder and reports; it
   changes the model only with `--write` or `--out`, and only when no check failed.
 - **A skill is self-contained.** Its runtime code and assets live in its own directory, so that
   installing it is a copy or a link. The only dependencies are Python with pyoxigraph and PyYAML,
   and la-gram-git from npm.
+- **What the skills share is one file in each.** `bootstrap.py`, `rdf.py`, `forms.py`,
+  `writer.py`, `lagramgit.py` and `provenance.py`, and `relationship-forms.json`, are the same
+  file in every skill that has them: change every copy, and a test fails while they differ. A
+  skill's name, command and version are in its package's `__init__.py`, so that a shared module
+  says nothing of one skill.
 - **`SKILL.md`** has only the frontmatter keys `tests/validate_skills.py` accepts, and its
   version matches `apm.yml`. Detail goes to `references/`, loaded when the task needs it.
 - **Invented data only.** Examples, tests and documentation use `example.org` and Acme. No real
@@ -40,8 +47,8 @@
    la-gram-git available too, so that the round trip through it runs:
    `LA_GRAM_GIT="node /path/to/la-gram-git.js" make test`, or with `la-gram-git` on `PATH`. A
    fixed bug gets a test that fails without the fix.
-2. **Assets.** After a change to the metamodels, `make forms KERNEL=/path/to/kernel`. The table
-   records the license of each namespace it draws on; `NOTICE` states it, and a test fails when
+2. **Assets.** After a change to the metamodels, `make forms KERNEL=/path/to/kernel`. Each table
+   records the license of each namespace it draws on; `NOTICE` states them, and a test fails when
    they differ. After a change to the example's builder, `make example`, which must pass
    `la-gram-git check`.
 3. **Documentation.** The skill's `SKILL.md` and `references/` describe what the commands do;

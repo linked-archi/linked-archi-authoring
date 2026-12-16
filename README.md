@@ -4,8 +4,8 @@ Agent Skills for writing [Linked.Archi](https://meta.linked.archi) architecture 
 form the [la-gram](https://app.linked.archi/la-gram/) modeller reads and writes, so that a
 model an agent changed opens in la-gram, and `git diff` shows the change and nothing else.
 
-The first skill, **linked-archi-view**, adds a diagram to a model file. The agent picks the
-elements and relationships, places the boxes, and writes a short spec:
+**linked-archi-view** adds a diagram to a model file. The agent picks the elements and
+relationships, places the boxes, and writes a short spec:
 
 ```yaml
 view: {label: Order data flow, folder: Data flows}
@@ -33,33 +33,53 @@ a model's integrity (`check`), and repairs `rdf:reifies` left behind by a namesp
 uses it, and its [references](skills/linked-archi-view/references/) say how a view is
 written.
 
+**linked-archi-model** adds elements and relationships to a model file, from what a source
+says: a decision record, a document, a meeting. The agent looks for each name in the model
+first (`la-model inventory --find`), and writes a spec:
+
+```yaml
+source: https://example.org/acme/decisions/ADR-7
+elements:
+  - {name: Order events, type: ApplicationComponent}
+relationships:
+  - {type: Flow, from: Web shop, to: Order events}
+```
+
+`la-model add` checks each type against the metamodels the model conforms to and finds each end
+by name. It refuses an element of a type and name the model has, and a second relationship of a
+type between the same two elements, unless the spec says another is meant. Everything it adds
+is marked Proposed and `prov:wasDerivedFrom` its source, for a person to review in la-gram, and
+it is written and checked as `la-view add` writes and checks a view. `la-model new` starts a
+model file as la-gram starts one. The skill's [SKILL.md](skills/linked-archi-model/SKILL.md)
+says how an agent uses it.
+
 ## Install
 
-With [APM](https://microsoft.github.io/apm/), from the project that will use the skill:
+With [APM](https://microsoft.github.io/apm/), from the project that will use the skills:
 
 ```bash
-apm install linked-archi/linked-archi-authoring#v0.1.0
+apm install linked-archi/linked-archi-authoring#v0.2.0
 apm install /absolute/path/to/linked-archi-authoring   # a local clone
 ```
 
 The tag pins a release; without it, APM installs `main` as it is. The
 [CHANGELOG](CHANGELOG.md) says what each release changed.
 
-Or link the skill into an agent's skills folder from a clone:
+Or link the skills into an agent's skills folder from a clone:
 
 ```bash
 make install-local SKILLS_DIR=~/.claude/skills
 ```
 
-The skill needs:
+The skills need:
 
 - Python 3.10 or newer, with pyoxigraph 0.5 and PyYAML: `pip install pyoxigraph PyYAML`;
 - Node.js 20 or newer for [la-gram-git](https://www.npmjs.com/package/@linked.archi/la-gram-git):
-  `npm install --global @linked.archi/la-gram-git@0`, or nothing, and the skill runs its 0.x
+  `npm install --global @linked.archi/la-gram-git@0`, or nothing, and the skills run its 0.x
   releases through `npx`;
-- Chrome or Chromium for PNG previews; without one, previews are SVG.
+- Chrome or Chromium for linked-archi-view's PNG previews; without one, previews are SVG.
 
-`la-view doctor` shows what it found.
+`la-view doctor` and `la-model doctor` show what they found.
 
 ## Try it
 
@@ -76,6 +96,18 @@ $S/scripts/la-view add .cache/try/acme-shop.trig $S/assets/examples/order-data-f
 `.cache/view-work/` now holds the preview, `order-data-flow.png`, the report,
 `add-view-report.txt`, and the checked file. Run the same `add` with `--write` to change the
 model.
+
+The same copy takes what an example decision adds:
+
+```bash
+M=skills/linked-archi-model
+$M/scripts/la-model inventory .cache/try/acme-shop.trig --find order
+$M/scripts/la-model add .cache/try/acme-shop.trig $M/assets/examples/order-events.yaml \
+    --outdir .cache/model-work
+```
+
+The report, `.cache/model-work/add-model-report.txt`, lists what would be added and what
+la-gram-git's check finds in the result that the model did not have.
 
 ## Working on it
 

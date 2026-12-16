@@ -1,0 +1,15 @@
+# For the Acme online shop, the example model of linked-archi-view (assets/examples/acme-shop.trig
+# in that skill): what a decision of the shop's asks for, an application that publishes each change
+# of an order once. Every name in from: and to: is an element of the model or of this spec.
+source: https://example.org/acme/decisions/ADR-7
+elements:
+  - name: Order events
+    type: ApplicationComponent
+    definition: Publishes each change of an order once, for the applications that follow orders.
+  - name: Publish order changes
+    type: Function
+    definition: Publishes a change of an order as an event.
+relationships:
+  - {type: Assignment, from: Order events, to: Publish order changes}
+  - {type: ReadAccess, from: Publish order changes, to: Order}
+  - {type: Flow, from: Web shop, to: Order events}
