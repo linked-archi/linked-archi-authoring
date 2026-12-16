@@ -11,16 +11,19 @@ parts. What they find goes into one register, `register.json`, in the folder of 
                            a definition, a folder, a binding, and the entries it is possibly the same as
              relationship  a type, `from` and `to` as entries, a definition, a binding
              left-out      a reason: a person, a team, an action, a decision for the meeting's record
-  views    the views a person may want: a name, the entries shown, a viewpoint, a folder
+           An element or relationship the text says goes is `removed`: the model's, which a person
+           removes in la-gram; the commands add to a model and never remove from it.
+  views    the views a person may want: a name, the entries shown, a viewpoint, a folder, and the
+           quotes where the text asks for it
 
 A binding says what an element or relationship entry is: `unresolved`; `existing`, with the IRI of
 the model's; `new`; or `left-out`, with a reason. It records who decided, `person`, or `rule` when a
 person accepted a list of matches of the same name and type, and the candidates `resolve` listed.
 
-Evidence is a quote, as the source writes it, where it is (its `selector`: `lines` counted from 1,
-both ends included; `characters` from 0, the end after the last; or `time`, in seconds) and its
-origin: `source-explicit` when the text says it, `inference` when the reader concluded it. Agents
-give the quotes; `register locate` finds their lines, so that no agent counts.
+Evidence is a quote of an entry or a view, as the source writes it, where it is (its `selector`:
+`lines` counted from 1, both ends included; `characters` from 0, the end after the last; or `time`,
+in seconds) and its origin: `source-explicit` when the text says it, `inference` when the reader
+concluded it. Agents give the quotes; `register locate` finds their lines, so that no agent counts.
 
 Every line of a source with text on it is accounted for: `used` by a quote, or marked `no-record`
 (nothing for the model), `omitted` (with a reason) or `unresolved` (not understood). The commands
@@ -50,19 +53,19 @@ COVERAGE = ("used", "no-record", "omitted", "unresolved")
 TOP_KEYS = ("model", "sources", "entries", "views")
 SOURCE_KEYS = ("id", "iri", "file", "sha256", "media_type", "coverage")
 ENTRY_KEYS = {
-    "element": ("id", "kind", "name", "names", "type", "types_considered", "definition", "folder", "evidence",
-                "binding", "possibly_same_as", "merged"),
-    "relationship": ("id", "kind", "type", "from", "to", "definition", "evidence", "binding", "merged"),
+    "element": ("id", "kind", "name", "names", "type", "types_considered", "definition", "folder", "removed",
+                "evidence", "binding", "possibly_same_as", "merged"),
+    "relationship": ("id", "kind", "type", "from", "to", "definition", "removed", "evidence", "binding", "merged"),
     "left-out": ("id", "kind", "name", "evidence", "reason", "merged"),
 }
 ENTRY_ORDER = ("id", "kind", "name", "names", "type", "types_considered", "from", "to", "definition", "folder",
-               "reason", "evidence", "binding", "possibly_same_as", "merged")
+               "removed", "reason", "evidence", "binding", "possibly_same_as", "merged")
 EVIDENCE_KEYS = ("source", "quote", "selector", "origin", "segment")
 SELECTOR_KEYS = ("kind", "start", "end")
 BINDING_KEYS = ("state", "iri", "by", "candidates", "reason")
-VIEW_KEYS = ("name", "entries", "viewpoint", "folder")
+VIEW_KEYS = ("name", "entries", "viewpoint", "folder", "evidence")
 COVER_KEYS = ("lines", "status", "reason")
-CANDIDATES_KEYS = ("segment", "entries", "coverage")
+CANDIDATES_KEYS = ("segment", "entries", "views", "coverage")
 MEDIA_TYPES = {".txt": "text/plain", ".text": "text/plain", ".log": "text/plain", ".md": "text/markdown",
                ".markdown": "text/markdown", ".vtt": "text/vtt", ".srt": "application/x-subrip"}
 TIMED = ("text/vtt", "application/x-subrip")  # their cue numbers and timings are no text to account for
@@ -183,7 +186,7 @@ def normal(data):
             ev["selector"] = _ordered(ev["selector"], SELECTOR_KEYS)
         return ev
 
-    def entry(e):
+    def entry(e):  # an entry, or a view
         if "evidence" in e:
             e["evidence"] = each(e["evidence"], EVIDENCE_KEYS, evidence)
         if isinstance(e.get("binding"), dict):
@@ -191,8 +194,8 @@ def normal(data):
         return e
 
     out = _ordered(data, TOP_KEYS)
-    for name, keys, inner in (("sources", SOURCE_KEYS, source), ("entries", ENTRY_ORDER, entry), ("views", VIEW_KEYS,
-                                                                                               lambda v: v)):
+    for name, keys, inner in (("sources", SOURCE_KEYS, source), ("entries", ENTRY_ORDER, entry),
+                              ("views", VIEW_KEYS, entry)):
         if name in out:
             out[name] = each(out[name], keys, inner)
     return out
@@ -218,6 +221,19 @@ def where(e):
     return f"{eid} ({e['name']})" if isinstance(e.get("name"), str) and e["name"].strip() else str(eid)
 
 
+def view_where(v, n):
+    """How a finding names a view: `view 1 (Order events)`."""
+    return f"view {n}" + (f" ({v['name']})" if one_line(v.get("name")) else "")
+
+
+def quoted(reg):
+    """What holds quotes, entries then views: (how a finding names it, it, how locate's report names it)."""
+    for e in reg.entries:
+        yield where(e), e, {"entry": e.get("id")}
+    for n, v in enumerate(reg.views, 1):
+        yield view_where(v, n), v, {"view": v.get("name")}
+
+
 def one_line(value):
     return isinstance(value, str) and bool(value.strip()) and "\n" not in value.strip()
 
@@ -226,6 +242,12 @@ def decided(e):
     """The state of an entry's binding: `unresolved` when it has none."""
     b = e.get("binding")
     return b.get("state", "unresolved") if isinstance(b, dict) else "unresolved"
+
+
+def inferred(e):
+    """Whether no quote states the entry: each is the reader's inference."""
+    ev = e.get("evidence")
+    return isinstance(ev, list) and bool(ev) and all(isinstance(x, dict) and x.get("origin") == "inference" for x in ev)
 
 
 # -- starting a register: stage 1
@@ -395,6 +417,8 @@ def validate(reg):
                 problem(place, "reason: why it is left out (a person, a team, an action, …)", eid)
         if "merged" in e and (not isinstance(e["merged"], list) or not all(isinstance(x, str) for x in e["merged"])):
             problem(place, "merged: the ids of the entries made one with it", eid)
+        if "removed" in e and not isinstance(e["removed"], bool):
+            problem(place, "removed: true when the text says it goes", eid)
         if kind != "left-out" and "binding" in e:
             why = _binding_problem(e["binding"], kind)
             if why:
@@ -410,7 +434,7 @@ def validate(reg):
 
     names, slugs = {}, {}
     for n, v in enumerate(reg.views, 1):
-        place = f"view {n}" + (f" ({v['name']})" if one_line(v.get("name")) else "")
+        place = view_where(v, n)
         for k in sorted(set(v) - set(VIEW_KEYS)):
             problem(place, f"unknown key {k!r}: a view has {', '.join(VIEW_KEYS)}")
         if not one_line(v.get("name")):
@@ -433,6 +457,14 @@ def validate(reg):
         for k in ("viewpoint", "folder"):
             if k in v and not one_line(v[k]):
                 problem(place, f"{k}: a name or IRI, one line")
+        if "evidence" in v:
+            if not isinstance(v["evidence"], list):
+                problem(place, "evidence: the quotes where the text asks for it")
+                continue
+            for i, ev in enumerate(v["evidence"], 1):
+                why = _evidence_problem(ev, source_ids)
+                if why:
+                    problem(place, f"quote {i}: {why}")
     return problems, broken
 
 
@@ -589,8 +621,8 @@ def coverage(reg):
     """How each readable source's lines are accounted for: [{source, file, lines, counted, used, no-record,
     omitted, unresolved, not_covered, omitted_reasons}], with the line numbers of each status as ranges."""
     used, source_ids = {}, {s.get("id") for s in reg.sources}
-    for e in reg.entries:
-        for ev in e.get("evidence") or []:
+    for _, e, _ in quoted(reg):
+        for ev in e.get("evidence") or [] if isinstance(e.get("evidence"), list) else []:
             if not isinstance(ev, dict) or _evidence_problem(ev, source_ids):
                 continue
             src = reg.source(ev["source"])
@@ -811,22 +843,21 @@ def locate(reg, as_json=False):
         except ModelError as e:
             problems.append(at(f"source {s.get('id')}", str(e)))
     segments = read_segments(reg)
-    for e in reg.entries:
-        for i, ev in enumerate(e.get("evidence") or [], 1):
+    for place, e, ref in quoted(reg):
+        for i, ev in enumerate(e.get("evidence") or [] if isinstance(e.get("evidence"), list) else [], 1):
             if not isinstance(ev, dict) or ev.get("source") not in docs:
                 if isinstance(ev, dict) and ev.get("source") not in source_ids:
-                    problems.append(at(where(e), f"quote {i}: source {ev.get('source')!r} is no source of the register"))
+                    problems.append(at(place, f"quote {i}: source {ev.get('source')!r} is no source of the register"))
                 continue
             if not (isinstance(ev.get("quote"), str) and ev["quote"].strip()):
-                problems.append(at(where(e), f"quote {i}: no quote to look for"))
+                problems.append(at(place, f"quote {i}: no quote to look for"))
                 continue
             doc, sel = docs[ev["source"]], ev.get("selector")
-            item = {"entry": e.get("id"), "quote": i, "segment": ev.get("segment"), "source": ev["source"],
-                    "text": ev["quote"]}
+            item = {**ref, "quote": i, "segment": ev.get("segment"), "source": ev["source"], "text": ev["quote"]}
             if isinstance(sel, dict) and sel.get("kind") in ("characters", "time"):
                 why = _evidence_problem(ev, source_ids)
                 if why:
-                    problems.append(at(where(e), f"quote {i}: {why}"))
+                    problems.append(at(place, f"quote {i}: {why}"))
                     continue
                 why = at_selector(doc, ev)
                 if why:
@@ -879,7 +910,7 @@ def locate(reg, as_json=False):
         for seg in dict.fromkeys(b["segment"] for b in back):
             print(f"  {seg or 'no segment given'}:")
             for b in (x for x in back if x["segment"] == seg):
-                print(f"    - {b['entry']}, quote {b['quote']}: {b['why']}")
+                print(f"    - {b['entry'] if 'entry' in b else 'view ' + str(b['view'])}, quote {b['quote']}: {b['why']}")
     _problems(problems)
     if changed:
         print(f"written: {reg.path}")
@@ -889,16 +920,35 @@ def locate(reg, as_json=False):
 # -- the agents' candidates: stage 5
 
 
+def _add_view(views, v):
+    """A view added to the register's: into the one its file would be named as (`view-<slug>.yaml`), if any."""
+    same = next((w for w in views if isinstance(w, dict) and one_line(w.get("name")) and one_line(v.get("name"))
+                 and slug(w["name"]) == slug(v["name"])), None)
+    if same is None:
+        views.append(v)
+        return
+    if isinstance(same.get("entries"), list) and isinstance(v.get("entries"), list):
+        same["entries"] = list(dict.fromkeys(same["entries"] + v["entries"]))
+    for k in ("viewpoint", "folder"):
+        if k in v and k not in same:
+            same[k] = v[k]
+    if isinstance(v.get("evidence"), list) and isinstance(same.get("evidence", []), list):
+        quotes = same.setdefault("evidence", [])
+        quotes += [ev for ev in v["evidence"] if ev not in quotes]
+
+
 def import_candidates(reg, paths, as_json=False):
     """`register import`: the candidates files extracting agents wrote, added to the register as they are.
 
     A file holds what one agent found in its segment: `segment`, `entries` (as the register's, their
-    ids its own, such as `s1-2.e1`) and `coverage` (lines of a source, with their status). Its quotes
-    without a segment take the file's. Every file or none is added: a file with a problem goes back
-    to its agent. Entries of one kind, name and type are named, for the coordinator to make one
+    ids its own, such as `s1-2.e1`), `views` (a view the text asks for, the entries it shows, and the
+    quotes that ask) and `coverage` (lines of a source, with their status). Its quotes without a
+    segment take the file's. Views named as one file would be are one: what they show and their
+    quotes together. Every file or none is added: a file with a problem goes back to its agent.
+    Entries of one kind, name and type are named, for the coordinator to make one
     (`register bind ID --same OTHER`) or to name apart.
     """
-    problems, entries, cover = [], [], []
+    problems, entries, cover, views = [], [], [], []
     ids = {e.get("id") for e in reg.entries}
     source_ids = {s.get("id") for s in reg.sources}
     for path in paths:
@@ -929,6 +979,15 @@ def import_candidates(reg, paths, as_json=False):
                 if isinstance(ev, dict) and segment and "segment" not in ev:
                     ev["segment"] = segment
             entries.append(e)
+        for i, v in enumerate(data.get("views") or [], 1):
+            if not isinstance(v, dict):
+                problems.append(Finding(f"{name}: view {i}: a JSON object with name, entries and evidence"))
+                continue
+            v = copy.deepcopy(v)
+            for ev in v.get("evidence") or [] if isinstance(v.get("evidence"), list) else []:
+                if isinstance(ev, dict) and segment and "segment" not in ev:
+                    ev["segment"] = segment
+            views.append(v)
         for i, c in enumerate(data.get("coverage") or [], 1):
             if not isinstance(c, dict) or c.get("source") not in source_ids:
                 problems.append(Finding(f"{name}: coverage {i}: source, one of {', '.join(sorted(source_ids))}"))
@@ -945,6 +1004,8 @@ def import_candidates(reg, paths, as_json=False):
     for c in cover:
         source = next(s for s in trial["sources"] if s.get("id") == c["source"])
         source.setdefault("coverage", []).append({k: v for k, v in c.items() if k != "source"})
+    for v in views:
+        _add_view(trial.setdefault("views", []), v)
     after, _ = validate(reg)
     problems += [p for p in after if p not in before]
     if problems:
@@ -959,14 +1020,15 @@ def import_candidates(reg, paths, as_json=False):
     to_join = [ids_ for ids_ in same.values() if len(ids_) > 1 and new_ids & set(ids_)] if not problems else []
     code = 1 if problems else 0
     result = {"command": f"{COMMAND} register import", "version": __version__, "register": reg.path,
-              "entries": 0 if problems else len(entries), "coverage": 0 if problems else len(cover),
+              "entries": 0 if problems else len(entries), "views": 0 if problems else len(views),
+              "coverage": 0 if problems else len(cover),
               "same_name_and_type": to_join, "problems": as_json_list(problems), "exit": code}
     if as_json:
         print(json.dumps(result, indent=2, ensure_ascii=False))
         return code
     if not problems:
-        print(f"imported {len(entries)} entries and {len(cover)} coverage ranges from {len(paths)} "
-              f"file{'s' if len(paths) != 1 else ''}")
+        print(f"imported {len(entries)} entries, {len(views)} view{'s' if len(views) != 1 else ''} and {len(cover)} "
+              f"coverage ranges from {len(paths)} file{'s' if len(paths) != 1 else ''}")
     if to_join:
         print(f"of one kind, name and type: make them one ({BIND} ID --same OTHER), or name them apart:")
         for group in to_join:

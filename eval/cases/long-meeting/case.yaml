@@ -1,0 +1,168 @@
+title: A quarterly architecture review, some 8,000 words, on a model of 34 elements
+sources:
+  - {file: transcript.txt, iri: https://example.org/acme/meetings/2026-12-15-architecture-review.txt}
+model_spec: model.yaml
+expected:
+  elements:
+    # The ERP, and its work after June
+    - {name: Legacy ERP, names: [ERP], type: ApplicationComponent, binding: {existing: erp}, removed: true,
+       quotes: ["the Legacy ERP has been with us since 2009", "On the first of July it is gone."]}
+    - {name: Finance ledger, names: [ledger], type: ApplicationComponent, binding: {existing: ledger},
+       quotes: ["The Finance ledger already exists"]}
+    - {name: Invoicing service, type: ApplicationComponent, binding: new,
+       quotes: ["We'll build a new Invoicing service, a small application component of our own."]}
+    - {name: Invoice, type: DataObject, binding: {existing: invoice},
+       quotes: ["It writes the Invoice records, one for each paid order"]}
+    - {name: Order events, names: [feed], type: ApplicationComponent, binding: {existing: events},
+       quotes: ["The invoicing service reads the paid orders from Order events"]}
+    - {name: Replenishment service, type: ApplicationComponent, binding: new,
+       quotes: ["We'll replace that part with a Replenishment service."]}
+    - {name: Stock, type: DataObject, binding: existing, quotes: ["The Replenishment service reads the Stock data every hour"]}
+    - {name: Warehouse, type: ApplicationComponent, binding: existing, quotes: ["it tells the Warehouse what to expect"]}
+    - {name: Payments, type: ApplicationComponent, binding: existing,
+       quotes: ["Payments stops sending to the ERP the day the invoicing service is live."]}
+    # Returns
+    - {name: Returns service, type: ApplicationComponent, binding: new,
+       quotes: ["So what we want is a proper Returns service."]}
+    - {name: Return request, type: DataObject, binding: new,
+       quotes: ["Each return request has the order, the items, the reason"]}
+    - {name: Handle return, type: Process, types_considered: [Function], binding: new,
+       quotes: ["Then that's a process, Handle return", "You could argue it's a function"]}
+    - {name: Order history, type: DataObject, binding: {existing: history}, quotes: ["It reads the order from the Order history."]}
+    - {name: Courier gateway, type: ApplicationComponent, binding: {existing: courier},
+       quotes: ["The courier gateway books the return parcel for the returns service"]}
+    - {name: Notification service, type: ApplicationComponent, binding: {existing: notifications},
+       quotes: ["Second, the notification service."]}
+    - {name: Shop cluster, type: Node, binding: {existing: cluster}, quotes: ["The returns service will run on the shop cluster."]}
+    - {name: Web shop, type: ApplicationComponent, binding: existing, quotes: ["The customer starts a return in the web shop"]}
+    # Customer accounts and the support desk
+    - {name: Customer accounts, names: [account service], type: ApplicationComponent, binding: {existing: accounts},
+       quotes: ["the Customer profile is written by Customer accounts", "Yes, the account service."]}
+    - {name: Customer profile, type: DataObject, binding: {existing: profile}, quotes: ["That's the Customer profile"]}
+    - {name: Support desk, type: ApplicationComponent, binding: {existing: support},
+       quotes: ["My agents in customer service work in the Support desk all day"]}
+    - {name: Data warehouse, type: ApplicationComponent, binding: {existing: dwh},
+       quotes: ["the data warehouse keeps a copy of every customer in its reports"]}
+    # Search
+    - {name: Search index, type: ApplicationComponent, types_considered: [SystemSoftware], binding: new,
+       quotes: ["So I'd call the Search index an application component of ours.", "The engine underneath is system software"]}
+    - {name: Product catalog, names: [catalog], type: ApplicationComponent, binding: {existing: catalog},
+       quotes: ["The product catalog sends every product change to the search index."]}
+    - {name: Price list, type: DataObject, binding: {existing: prices}, quotes: ["The search index reads the price list too"]}
+    # The loose ends, pricing, tracking
+    - {name: Stock service, type: ApplicationComponent, binding: {existing: stock_service},
+       quotes: ["when the last of the stock checks moved to the stock service"]}
+    - {name: Pricing engine, type: ApplicationComponent, binding: {existing: pricing},
+       quotes: ["applied by the Pricing engine on its own"]}
+    - {name: Sale calendar, type: DataObject, binding: new, quotes: ["Then a data object, Sale calendar, new"]}
+    - {name: Order tracking, names: [Order tracking service], type: Service, binding: {existing: tracking},
+       quotes: ["The support desk will use the Order tracking service as well"]}
+  relationships:
+    - {type: Flow, from: Order events, to: Invoicing service,
+       quotes: ["The invoicing service reads the paid orders from Order events"]}
+    - {type: WriteAccess, from: Invoicing service, to: Invoice, quotes: ["It writes the Invoice records, one for each paid order"]}
+    - {type: Flow, from: Invoicing service, to: Finance ledger, quotes: ["it posts each invoice to the Finance ledger"]}
+    - {type: Flow, from: Payments, to: Legacy ERP, binding: existing, removed: true,
+       quotes: ["Payments stops sending to the ERP the day the invoicing service is live."]}
+    - {type: ReadAccess, from: Replenishment service, to: Stock, quotes: ["The Replenishment service reads the Stock data every hour"]}
+    - {type: Flow, from: Replenishment service, to: Warehouse, quotes: ["it tells the Warehouse what to expect"]}
+    - {type: Flow, from: Web shop, to: Returns service, quotes: ["the web shop hands it to the returns service"]}
+    - {type: WriteAccess, from: Returns service, to: Return request,
+       quotes: ["Return request, a data object, new, written by the returns service."]}
+    - {type: ReadAccess, from: Returns service, to: Order history, quotes: ["It reads the order from the Order history."]}
+    - {type: Serving, from: Courier gateway, to: Returns service,
+       quotes: ["The courier gateway books the return parcel for the returns service"]}
+    - {type: Flow, from: Warehouse, to: Returns service, origin: inference,
+       quotes: ["When the warehouse confirms the parcel came back"]}
+    - {type: Flow, from: Returns service, to: Payments, quotes: ["the returns service asks Payments to refund the customer"]}
+    - {type: Flow, from: Payments, to: Order events, binding: existing, quotes: ["Payments publishes the refund on the feed"]}
+    - {type: Flow, from: Returns service, to: Notification service, origin: inference,
+       quotes: ["the customer gets an e-mail, just like the ones they get for their orders"]}
+    - {type: Assignment, from: Returns service, to: Handle return, quotes: ["the returns service is assigned to it"]}
+    - {type: Serving, from: Shop cluster, to: Returns service, quotes: ["The returns service will run on the shop cluster."]}
+    - {type: WriteAccess, from: Customer accounts, to: Customer profile, binding: existing,
+       quotes: ["the Customer profile is written by Customer accounts"]}
+    - {type: Serving, from: Customer accounts, to: Web shop, binding: existing,
+       quotes: ["the web shop uses it for every page with your name on it"]}
+    - {type: ReadAccess, from: Support desk, to: Customer profile, quotes: ["the support desk reads the customer profile"]}
+    - {type: Flow, from: Customer accounts, to: Data warehouse,
+       quotes: ["the account service will tell the data warehouse to delete it too"]}
+    - {type: Flow, from: Product catalog, to: Search index,
+       quotes: ["The product catalog sends every product change to the search index."]}
+    - {type: ReadAccess, from: Search index, to: Price list, quotes: ["The search index reads the price list too"]}
+    - {type: Serving, from: Search index, to: Web shop, quotes: ["The web shop's search box asks the search index"]}
+    - {type: Serving, from: Product catalog, to: Web shop, binding: existing,
+       quotes: ["The product pages still read from the catalog as they do today"]}
+    - {type: Flow, from: Search index, to: Data warehouse, quotes: ["the search logs go to the data warehouse every night"]}
+    - {type: Flow, from: Order events, to: Data warehouse, binding: existing,
+       quotes: ["which the data warehouse already gets from Order events"]}
+    - {type: Flow, from: Order events, to: Warehouse, binding: existing, origin: inference,
+       quotes: ["a paid order reaches the warehouse in under two seconds"]}
+    - {type: Serving, from: Stock service, to: Web shop, binding: existing, origin: inference,
+       quotes: ["when the last of the stock checks moved to the stock service"]}
+    - {type: Flow, from: Web shop, to: Payments, binding: existing, removed: true,
+       quotes: ["The web shop stopped calling Payments directly in March"]}
+    - {type: Flow, from: Web shop, to: Warehouse, binding: existing, removed: true,
+       quotes: ["it stopped calling the warehouse in April"]}
+    - {type: ReadAccess, from: Pricing engine, to: Sale calendar, quotes: ["The pricing engine reads the sale calendar"]}
+    - {type: WriteAccess, from: Pricing engine, to: Price list, binding: existing,
+       quotes: ["the pricing engine keeps writing the price list as it does today"]}
+    - {type: Serving, from: Pricing engine, to: Product catalog, binding: existing,
+       quotes: ["the pricing engine serves the product catalog, as it does today"]}
+    - {type: Serving, from: Order tracking, to: Support desk, quotes: ["So Order tracking serves the Support desk too."]}
+  left_out:
+    # People and teams with a part in what the meeting describes
+    - {name: Priya, reason: "a person: she owns the ERP's switch-off", quotes: ["The switch-off is mine."]}
+    - {name: finance systems team, reason: "a team: it owns the Invoicing service",
+       quotes: ["The Invoicing service is owned by the finance systems team"]}
+    - {name: warehouse team, reason: "a team: it builds the Replenishment service",
+       quotes: ["The warehouse team builds it", "Replenishment is the warehouse team's"]}
+    - {name: Aisha, reason: "a person: the product owner for returns", quotes: ["I'm the product owner for returns"]}
+    - {name: customer service, reason: "a team: it works in the Support desk",
+       quotes: ["My agents in customer service work in the Support desk all day"]}
+    - {name: data warehouse team, reason: "a team: it deletes the customers from the data warehouse",
+       quotes: ["The data warehouse team says they can take a deletion message"]}
+    - {name: search team, reason: "a team: it builds the Search index", quotes: ["The search team builds it"]}
+    - {name: marketing team, reason: "a team: it plans the sales", quotes: ["The marketing team plans the sale in a Sale calendar"]}
+    # Decisions and actions, for the meeting's record
+    - {name: not renewing the ERP, reason: "a decision, for the meeting's record",
+       quotes: ["We decided that in the steering group in November"]}
+    - {name: returns go live in September, reason: "a decision, for the meeting's record",
+       quotes: ["Returns go live in September."]}
+    - {name: migrate the open invoices, reason: an action,
+       quotes: ["I'll migrate the open invoices by the end of May", "Marco migrates the open invoices from the ERP by the end of May"]}
+    - {name: write the decision record for returns, reason: an action,
+       quotes: ["before Christmas I'll write the decision record for returns",
+                "Aisha writes the decision record for returns before Christmas"]}
+    - {name: update the runbooks, reason: an action,
+       quotes: ["Sam updates the runbooks for the returns service and the search index"]}
+    - {name: a sizing for the search index, reason: an action,
+       quotes: ["We'll ask your team for a sizing in January", "Tomás asks Sam's team for a sizing for the search index"]}
+    - {name: the API keys for the account service, reason: an action,
+       quotes: ["You'll have the keys on Monday", "Kim's team gets the API keys for the account service on Monday"]}
+    - {name: send round the proposed model changes, reason: an action,
+       quotes: ["I send round the proposed model changes from today on Thursday"]}
+    - {name: the list of the ERP's reports, reason: an action,
+       quotes: ["We're sending a list to every department in January",
+                "Priya sends the list of the ERP's reports to every department in January"]}
+    # Considered, dropped, hypothetical, corrected, another model's
+    - {name: returns portal, reason: considered and dropped,
+       quotes: ["We looked at buying a returns portal from one of the big vendors."]}
+    - {name: returns in the shops, reason: a hypothetical, quotes: ["If we ever take returns in the shops"]}
+    - {name: recommendations, reason: "considered, not this year", quotes: ["We talked about building it on the same index"]}
+    - {name: dynamic pricing, reason: considered and dropped, quotes: ["They asked about dynamic pricing"]}
+    - {name: marketplace, reason: a hypothetical, quotes: ["If we ever open a marketplace for other sellers"]}
+    - {name: stock in search results, reason: "considered, not now",
+       quotes: ["we leave stock out of search results for the first version"]}
+    - {name: payment gateway, reason: "corrected: Payments is meant", quotes: ["Sorry, no, through Payments."]}
+    - {name: CRM, reason: an element of another model, quotes: ["The CRM is marketing's."]}
+  views:
+    - {name: Returns,
+       shows: [Web shop, Returns service, Return request, Handle return, Order history, Courier gateway, Payments,
+               Notification service],
+       quotes: ["One of returns from end to end"]}
+    - {name: Finance after the ERP,
+       shows: [Order events, Invoicing service, Invoice, Finance ledger, Replenishment service, Stock, Warehouse],
+       quotes: ["one of finance after the ERP"]}
+    - {name: Search, shows: [Product catalog, Search index, Price list, Web shop, Data warehouse],
+       quotes: ["and one of search."]}

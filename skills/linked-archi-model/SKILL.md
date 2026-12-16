@@ -64,6 +64,7 @@ making folders, and deciding what a type means.
 |---|---|
 | `la-model resolve MODEL [NAME …] [--type T] [--from FILE] [--json]` | for each name, the elements it could be, best first, with their type, folder, relationships and views, and a status: `one`, `several`, `close` or `none`. Names from the command line, or from a file: a list, a la-model spec, a la-view spec or a register. It only reads |
 | `la-model inventory MODEL [--find TEXT]` | the elements (name, type, IRI), relationships (type, from, to) and folders; with `--find`, the elements whose name has every word of TEXT or is close to it, and their relationships |
+| `la-model types MODEL [--json]` | the element and relationship types a spec may name for the model: those of the metamodels it conforms to, core's and the model's own, as a spec writes them, element types by the band they are drawn in |
 | `la-model add MODEL SPEC --outdir DIR [--write \| --out F] [--agent IRI] [--json]` | find what each entry means, refuse duplicates, write, verify, check, record the edit. A dry run unless `--write` or `--out`. The report is saved as text and as JSON; `--json` prints the JSON |
 | `la-model new FILE --name NAME --outdir DIR [--namespace NS] [--prefix P] [--metamodel MM …] [--agent IRI]` | start a model file as la-gram starts one; never over a file that exists |
 | `la-model register init\|segment\|import\|locate\|check\|review\|bind\|spec …` | a register of what a long text names, confirmed by a person, then the specs for `add` and la-view ([register.md](references/register.md)) |
@@ -105,7 +106,8 @@ Write it in the work directory: a one-off input, not a record. The format is in
 [spec-format.md](references/spec-format.md); [the example](assets/examples/order-events.yaml)
 runs against linked-archi-view's example model. Give `source:` for the change, or per entry. A
 type is the metamodel's name for it (`ApplicationComponent`), with a prefix
-(`am4:ApplicationComponent`), or a specialization the model declares.
+(`am4:ApplicationComponent`), or a specialization the model declares: `la-model types MODEL`
+lists them.
 
 ### 4. Dry run
 
@@ -182,7 +184,8 @@ the text is cut into segments, read in parts (by agents of their own when the ho
 them), and what each part names goes into one register with its quotes
 ([register.md](references/register.md)). Commands locate the quotes, look the names up and check
 the register; the person says, from `review.md`, what each entry is; then `register spec` writes
-the specs, and `add` and la-view's `add` run them as above.
+the specs, and `add` and la-view's `add` run them as above. What the text says goes is marked
+`removed`: the specs add nothing for it, and the person removes it in la-gram.
 
 ```bash
 python3 <skill>/scripts/la-model register init MODEL.trig .cache/model-work/run-1/register.json \

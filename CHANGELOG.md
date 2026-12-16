@@ -9,6 +9,52 @@ publishes that text on GitHub when the version is tagged.
 
 ## [Unreleased]
 
+### Added
+
+- `la-model types MODEL` lists the element and relationship types a spec may name for the model:
+  those of the metamodels it conforms to, core's and the model's own, each as a spec writes it,
+  element types by the band they are drawn in. The agents that read a long text are given it.
+- A register records what a text says goes: an element or relationship entry with
+  `"removed": true`. It is the model's, or left out, never new: `check` refuses it as new, and
+  says when the model has nothing to remove (naming a relationship of another type between the
+  same ends, when there is one). The review sheet lists what to remove in la-gram in a section of
+  its own, and `register spec` adds nothing for it, draws it in no view, and ends its steps with
+  what to remove. A relationship to an element that goes is not added.
+- The agents that read a long text propose the views it asks for, in their candidates files, each
+  with the quotes that ask for it. `register import` makes views of one name one, `locate` places
+  their quotes, their lines count as used, and the review sheet shows each view with its quote.
+
+### Changed
+
+- `la-model register bind ID --existing IRI` gives a relationship entry the type of the model's
+  relationship, as it gives an element entry the type of the model's element.
+- The review sheet has eight sections: *To remove in la-gram* is the fifth.
+- A relationship the text only implies, every quote of it an inference, is added only when the
+  person says so (`--new`): `register check` lists it as open, and the review sheet shows it with
+  its quotes. It was added once its ends were decided, as one the text states is.
+- The review sheet quotes each thing to remove, which says when it goes, and names the model's
+  element; it warns when a removal's candidates are only close names, as binding one removes it.
+  It shows every quote of a view, and marks a view no quote asks for as a proposal.
+- `register bind ID --same OTHER` says when the entry kept takes OTHER's `removed` mark, keeps both
+  reasons of two left-out entries, and keeps a name and the same name with an article ("the ERP",
+  "ERP") once.
+- The run's reference, `pipeline.md`, gives the extracting agents' brief placeholders for the
+  model's name and file and the source's id, and has every command written in full. Briefs go to
+  `assignments/` when the host starts the agents, and the reference says what each agent replies.
+  The brief also covers:
+  - the turn a segment shares with its neighbours, and the lines before it;
+  - a removal of what the model has only;
+  - risks, which are not modelled.
+
+  The coordinator's step also covers corrections, one name with two types, and views completed
+  from every segment.
+
+### Fixed
+
+- `la-model resolve` read a name's article as part of it: "the payments" was only close to
+  Payments, and "the ERP" found nothing where "ERP" found Legacy ERP. A leading "the", "a" or "an"
+  is set aside.
+
 ## [0.4.0] - 2026-12-16
 
 ### Added

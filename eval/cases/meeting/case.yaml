@@ -43,6 +43,10 @@ expected:
     - {type: ReadAccess, from: Stock service, to: Stock,
        quotes: ["it is the only thing allowed to read the stock figures"]}
     - {type: Serving, from: Stock service, to: Web shop, quotes: ["reading the stock, and serving the web shop"]}
+    - {type: Flow, from: Web shop, to: Payments, binding: existing, removed: true,
+       quotes: ["the web shop no longer calls Payments directly"]}
+    - {type: Flow, from: Web shop, to: Warehouse, binding: existing, removed: true,
+       quotes: ["And it no longer calls the warehouse either."]}
   left_out:
     - {name: platform team, reason: a team, quotes: ["The platform team owns the feed and the notification service."]}
     - {name: Ana, reason: a person, quotes: ["Ana will be the product owner for both."]}
@@ -51,8 +55,6 @@ expected:
     - {name: CRM, reason: an element of another model, quotes: ["the CRM is the sales team's"]}
     - {name: the stock service reading the feed, reason: "considered, not now",
        quotes: ["do we also want the stock service to read from the order events feed?"]}
-    - {name: the direct calls from the web shop, reason: "a removal, for a person to make in la-gram",
-       quotes: ["the web shop no longer calls Payments directly"]}
     - {name: publish order changes as events, reason: "a decision, for the meeting's record",
        quotes: ["We decided to publish order changes as events on the order events feed."]}
     - {name: write the decision record, reason: an action,
@@ -60,5 +62,7 @@ expected:
     - {name: measure the feed's latency, reason: an action, quotes: ["Sam, can you measure how long a paid change takes"]}
     - {name: update the runbook, reason: an action, quotes: ["And I'll update the stock service's runbook."]}
   views:
-    - {name: Order events, shows: [Web shop, Order events, Order history, Payments, Warehouse, Notification service]}
-    - {name: Stock service, shows: [Warehouse, Stock service, Stock, Web shop]}
+    - {name: Order events, shows: [Web shop, Order events, Order history, Payments, Warehouse, Notification service],
+       quotes: ["I'd like one picture of the feed with everything around it"]}
+    - {name: Stock service, shows: [Warehouse, Stock service, Stock, Web shop],
+       quotes: ["and one of the stock service."]}

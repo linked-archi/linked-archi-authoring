@@ -33,7 +33,7 @@ import yaml  # noqa: E402
 from linked_archi_model import cli  # noqa: E402
 from linked_archi_model.names import Contents  # noqa: E402
 from linked_archi_model.rdf import ModelFile  # noqa: E402
-from linked_archi_model.register import Register, coverage  # noqa: E402
+from linked_archi_model.register import Register, coverage, inferred  # noqa: E402
 from linked_archi_model.sources import Document  # noqa: E402
 
 MODEL = os.path.join(ROOT, "skills", "linked-archi-view", "assets", "examples", "acme-shop.trig")
@@ -128,7 +128,7 @@ class Case:
         self.relationships = expected.get("relationships") or []
         self.left_out = expected.get("left_out") or []
         self.views = expected.get("views") or []
-        for item in self.elements + self.relationships + self.left_out:
+        for item in self.elements + self.relationships + self.left_out + self.views:
             # A quote is the text alone, of the first source, or {source, quote}.
             item["quotes"] = [(q.get("source"), q.get("quote")) if isinstance(q, dict) else ("s1", q)
                               for q in item.get("quotes") or []]
@@ -157,10 +157,10 @@ def case_problems(case):
                 problems.append(f"element {el['name']!r}: {k!r} is a name of {seen[k]!r} too")
             seen[k] = el["name"]
     for what, items in (("element", case.elements), ("relationship", case.relationships),
-                        ("left out", case.left_out)):
+                        ("left out", case.left_out), ("view", case.views)):
         for item in items:
             name = item.get("name") or label(item)
-            if not item["quotes"]:
+            if not item["quotes"] and what != "view":  # a view's quotes are where the text asks for it, if it does
                 problems.append(f"{what} {name!r}: no quote")
             for sid, text in item["quotes"]:
                 if sid not in docs:
@@ -170,6 +170,11 @@ def case_problems(case):
                 if len(places) != 1:
                     problems.append(f"{what} {name!r}: {text!r} is in {case.sources[int(sid[1:]) - 1]['file']} "
                                     f"{len(places)} times")
+    for what, items in (("element", case.elements), ("relationship", case.relationships)):
+        for item in items:
+            b = item.get("binding", "new")
+            if item.get("removed") and not (b == "existing" or isinstance(b, dict) and "existing" in b):
+                problems.append(f"{what} {item.get('name') or label(item)!r}: removed, so the model's: binding: existing")
     labels = set()
     for r in case.relationships:
         for side in ("from", "to"):
@@ -201,7 +206,8 @@ def la_model(*argv):
 def messages(report):
     """What a la-model report found: its problems, and what locate sent back."""
     return [p.get("message", str(p)) if isinstance(p, dict) else str(p) for p in report.get("problems") or []] + \
-           [f"{b.get('entry')}: {b.get('why')}" for b in report.get("back") or []]
+           [f"{b['entry'] if 'entry' in b else 'view ' + str(b.get('view'))}: {b.get('why')}"
+            for b in report.get("back") or []]
 
 
 def done(result, what):
@@ -399,9 +405,11 @@ def binding_of(e):
 
 
 def state_of(e):
-    """An entry's state as `register spec` reads it: a relationship no one answered for is added as new."""
+    """An entry's state as `register spec` reads it: a relationship no one answered for is added as new, unless
+    the text removes it or only implies it."""
     state = binding_of(e).get("state", "unresolved")
-    return "new" if e.get("kind") == "relationship" and state == "unresolved" else state
+    return "new" if (e.get("kind") == "relationship" and state == "unresolved" and not e.get("removed")
+                     and not inferred(e)) else state
 
 
 def agrees(e, want):
@@ -455,6 +463,11 @@ def answer(case, run, quiet=False):
                 corrected.append({"entry": e["id"], "by": have.get("by"), "was": have.get("state"),
                                   "iri": have.get("iri"), "now": want[0],
                                   "the_case_has_it": e["id"] in m.element or e["id"] in m.relationship})
+            if want[0] == "new" and e.get("removed"):  # bind refuses: the person takes the mark out of the register
+                reg = Register(path)
+                reg.entry(e["id"]).pop("removed")
+                reg.save()
+                log.append({"answer": f"{e['id']}: \"removed\" taken out", "done": [], "problems": []})
             bind(e["id"], *(["--existing", want[1]] if want[0] == "existing" else
                              ["--new"] if want[0] == "new" else ["--left-out", want[1]]))
     old = {}
@@ -479,8 +492,8 @@ def answer(case, run, quiet=False):
 # -- the oracle
 
 def oracle(case, run, quiet=False):
-    """The register the case describes, made as a run makes one: imported, located, every other line said to
-    hold nothing to record, its views proposed, then answered. It must be ready, and score in full."""
+    """The register the case describes, made as a run makes one: its entries and views imported, located, every
+    other line said to hold nothing to record, then answered. It must be ready, and score in full."""
     prep = prepared(run)
     model, path = os.path.join(run, prep["model"]), os.path.join(run, prep["register"])
     if Register(path).entries:
@@ -492,33 +505,34 @@ def oracle(case, run, quiet=False):
     entries = []
     for i, el in enumerate(case.elements, 1):
         e = {"id": f"e{i}", "kind": "element", "name": el["name"]}
-        e.update({k: copy.deepcopy(el[k]) for k in ("names", "type", "types_considered") if el.get(k)})
+        e.update({k: copy.deepcopy(el[k]) for k in ("names", "type", "types_considered", "removed") if el.get(k)})
         entries.append({**e, "evidence": evidence(el)})
     for i, r in enumerate(case.relationships, 1):
         a, b = case.ends(r)
         entries.append({"id": f"r{i}", "kind": "relationship", "type": r["type"], "from": f"e{a + 1}",
-                        "to": f"e{b + 1}", "evidence": evidence(r, r.get("origin", "source-explicit"))})
+                        "to": f"e{b + 1}", **({"removed": True} if r.get("removed") else {}),
+                        "evidence": evidence(r, r.get("origin", "source-explicit"))})
     for i, x in enumerate(case.left_out, 1):
         entries.append({"id": f"x{i}", "kind": "left-out", "name": x["name"], "reason": x["reason"],
                         "evidence": evidence(x)})
+    views = []
+    for v in case.views:
+        shown = [f"e{case.element_named(n) + 1}" for n in v["shows"]]
+        views.append({"name": v["name"], "entries": shown + [e["id"] for e in entries if e["kind"] == "relationship"
+                                                             and e["from"] in shown and e["to"] in shown
+                                                             and not e.get("removed")]})
+        if v["quotes"]:
+            views[-1]["evidence"] = evidence(v)
     folder = os.path.join(os.path.dirname(path), "candidates")  # where the agents write theirs
     os.makedirs(folder, exist_ok=True)
-    done(la_model("register", "import", path, write_json(os.path.join(folder, "oracle.json"), {"entries": entries})),
-         "register import")
+    done(la_model("register", "import", path, write_json(os.path.join(folder, "oracle.json"),
+                                                         {"entries": entries, "views": views})), "register import")
     done(la_model("register", "locate", path), "register locate")
     rest = [{"source": r["source"], "lines": [a, b], "status": "no-record"}
             for r in coverage(Register(path)) for a, b in r["not_covered"]]
     if rest:
         done(la_model("register", "import", path,
                       write_json(os.path.join(folder, "oracle-lines.json"), {"coverage": rest})), "register import")
-    reg = Register(path)
-    views = []
-    for v in case.views:
-        shown = [f"e{case.element_named(n) + 1}" for n in v["shows"]]
-        views.append({"name": v["name"], "entries": shown + [e["id"] for e in entries if e["kind"] == "relationship"
-                                                             and e["from"] in shown and e["to"] in shown]})
-    reg.data["views"] = views
-    reg.save()
     answered = answer(case, run, quiet=True)
     _, checked = la_model("register", "check", model, path)
     if not checked.get("ready") or answered["failed"]:
@@ -543,7 +557,8 @@ def score(case, run, quiet=False):
     m0, m = Match(case, first.entries, prep["iris"]), Match(case, reg.entries, prep["iris"])
     out = {"case": case.name, "title": case.title, "register": path, "extraction": first.path,
            "elements": _elements(case, m0), "types": _types(case, m0), "relationships": _relationships(case, m0),
-           "left_out": _left_out(case, m0), "quotes": _quotes(reg), "coverage": _coverage(reg),
+           "left_out": _left_out(case, m0), "removals": _removals(case, m0), "quotes": _quotes(reg),
+           "coverage": _coverage(reg),
            "views": _views(case, reg, m), "candidates": _candidates(case, m, prep),
            "bindings": _bindings(m, m0 if first is not reg else None)}
     if os.path.exists(os.path.join(run, ANSWERS)):
@@ -617,6 +632,28 @@ def _left_out(case, m):
             "as_elements": sorted({case.left_out[i]["name"] for i in m.element_left_out.values()})}
 
 
+def _removals(case, m):
+    """What the case says goes, and the entries marked removed: those of it, and the others."""
+    wanted, marked, missed = 0, 0, []
+    for kind, items in (("element", case.elements), ("relationship", case.relationships)):
+        found = m.found(kind)
+        for i, x in enumerate(items):
+            if x.get("removed"):
+                wanted += 1
+                if any(m.by_id[eid].get("removed") for eid in found.get(i, [])):
+                    marked += 1
+                else:
+                    missed.append(x.get("name") or label(x))
+
+    def removes(e):
+        if e["id"] in m.element:
+            return bool(case.elements[m.element[e["id"]]].get("removed"))
+        return e["id"] in m.relationship and bool(case.relationships[m.relationship[e["id"]]].get("removed"))
+    wrong = [f"{e.get('name') or e.get('type')} ({e['id']})" for e in m.of("element") + m.of("relationship")
+             if e.get("removed") and not removes(e)]
+    return {"expected": wanted, "marked": marked, "missed": missed, "not_removed_by_the_case": wrong}
+
+
 def _quotes(reg):
     evidence = [ev for e in reg.entries for ev in e.get("evidence") or [] if isinstance(ev, dict)]
     return {"quotes": len(evidence), "located": sum(isinstance(ev.get("selector"), dict) for ev in evidence),
@@ -633,21 +670,24 @@ def _coverage(reg):
 
 
 def _views(case, reg, m):
-    found, shows, shown, missed = 0, 0, 0, []
+    found, shows, shown, missed, asked, quoted = 0, 0, 0, [], 0, 0
     for v in case.views:
         wanted = {case.element_named(n) for n in v["shows"]}
         shows += len(wanted)
-        has = [({m.element[x] for x in w.get("entries") or [] if x in m.element}, norm(w.get("name", "")) == norm(v["name"]))
-               for w in reg.views]
+        asked += bool(v["quotes"])
+        has = [({m.element[x] for x in w.get("entries") or [] if x in m.element}, norm(w.get("name", "")) == norm(v["name"]),
+                bool(w.get("evidence"))) for w in reg.views]
         # The view of the name, else the one that shows the most of it, if at least half.
-        best = max(((len(wanted & h), named) for h, named in has), key=lambda x: (x[1], x[0]), default=(0, False))
+        best = max(((len(wanted & h), named, q) for h, named, q in has), key=lambda x: (x[1], x[0]),
+                   default=(0, False, False))
         if best[1] or 2 * best[0] >= len(wanted) > 0:
             found += 1
             shown += best[0]
+            quoted += bool(v["quotes"]) and best[2]
         else:
             missed.append(v["name"])
     return {"expected": len(case.views), "proposed": len(reg.views), "found": found, "shows": shows, "shown": shown,
-            "missed": missed}
+            "asked": asked, "quoted": quoted, "missed": missed}
 
 
 def _candidates(case, m, prep):
@@ -702,7 +742,7 @@ def report(s):
     def pct(x):
         return "–" if x is None else f"{x:.2f}"
 
-    el, rel, lo, ty = s["elements"], s["relationships"], s["left_out"], s["types"]
+    el, rel, lo, ty, rm = s["elements"], s["relationships"], s["left_out"], s["types"], s["removals"]
     q, cov, v, c, b = s["quotes"], s["coverage"], s["views"], s["candidates"], s["bindings"]
     lines = [f"case: {s['case']}, {s['title']}", f"register: {s['register']}"]
     if s["extraction"] != s["register"]:
@@ -714,14 +754,18 @@ def report(s):
               f"{'relationships':16}{rel['found']:>7}{rel['expected']:>10}{rel['entries']:>9}{pct(rel['recall']):>8}"
               f"{pct(rel['precision']):>11}",
               f"{'left out':16}{lo['found']:>7}{lo['expected']:>10}{lo['entries']:>9}{pct(lo['recall']):>8}",
-              "",
-              f"types right: {ty['right']} of {ty['compared']}; types in doubt recorded: {ty['doubt_recorded']} of "
+              ""]
+    if rm["expected"] or rm["not_removed_by_the_case"]:
+        lines.append(f"removals marked: {rm['marked']} of {rm['expected']}; marked removed, and the case does not "
+                     f"remove them: {len(rm['not_removed_by_the_case'])}")
+    lines += [f"types right: {ty['right']} of {ty['compared']}; types in doubt recorded: {ty['doubt_recorded']} of "
               f"{ty['in_doubt']}; inferences marked: {rel['inference_marked']} of {rel['inferred']}",
               f"quotes located: {q['located']} of {q['quotes']}; lines not accounted for: {cov['not_covered']} of "
               f"{cov['lines']} (used {cov['used']}, nothing to record {cov['no_record']}, omitted {cov['omitted']}, "
               f"unresolved {cov['unresolved']})",
               (f"views: {v['found']} of {v['expected']} found ({v['proposed']} proposed), showing {v['shown']} of "
-               f"{v['shows']} of their elements" if v["expected"] else
+               f"{v['shows']} of their elements; {v['quoted']} of the {v['asked']} the text asks for with its quote"
+               if v["expected"] else
                f"views: none expected, {v['proposed']} proposed"),
               f"candidates: the model's element listed first for {c['first']} of {c['existing']}, among the first "
               f"five for {c['within_5']}",
@@ -743,6 +787,7 @@ def report(s):
                ("types", [f"{w['name']} ({w['entry']}): {w['type']}, the case's {w['expected']}" for w in ty["wrong"]]),
                ("relationships missed", rel["missed"]), ("relationships extra", rel["extra"]),
                ("relationships of another type", rel["other_type"]), ("left out, missed", lo["missed"]),
+               ("removals not marked", rm["missed"]), ("marked removed, not by the case", rm["not_removed_by_the_case"]),
                ("left out, written as elements", lo["as_elements"]), ("views missed", v["missed"]),
                ("candidates: the model's element not listed", c["not_listed"]),
                ("candidates: not reviewed", c["not_reviewed"]), ("bindings not as the case says", b["wrong"]),

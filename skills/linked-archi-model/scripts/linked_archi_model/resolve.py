@@ -8,7 +8,8 @@ their type, folder, relationships and views. Ranked:
   3. a close name; with a type, also an element of that type whose name has every word of the
      other, or the other has every word of its ("Stock figures" and "Stock");
 
-and, when a type is given, an element of another type after every element of that type. Each
+a name's leading article aside, as a text gives it ("the ERP" is looked up as "ERP" is), and, when
+a type is given, an element of another type after every element of that type. Each
 name gets a status: `one` (one element has that name, or another name, and the type), `several`,
 `close` (only close names, or the name with another type) or `none`.
 
@@ -32,6 +33,8 @@ LIMIT = 5  # matches shown for a name; the rest are counted
 LISTED = 6  # relationships shown for a match
 RANKS = {("name", True): 1, ("other name", True): 2, ("close", True): 3,
          ("name", False): 4, ("other name", False): 5, ("close", False): 6}
+# A text names a thing with an article ("the ERP"); a model, by its name alone.
+ARTICLE = re.compile(r"^(?:the|an?)\s+", re.IGNORECASE)
 
 
 def candidates(names=(), type_=None, path=None):
@@ -156,15 +159,17 @@ def _words(name):
 
 def _matches(contents, name, type_iri):
     """The elements a name could mean, best first."""
-    wanted, wanted_words = key(name), _words(name)
+    bare = ARTICLE.sub("", str(name).strip()) or str(name)
+    asked = {key(name), key(bare)}  # "The Hub" is still the name of an element named so
+    wanted, wanted_words = key(bare), _words(bare)
     sm = difflib.SequenceMatcher(None)
     sm.set_seq2(wanted)
     found = []
     for e in contents.elements:
         own, others = names_of(e), sorted(e.get("other_names", ()))
-        if name in own or wanted in {key(n) for n in own}:
+        if name in own or asked & {key(n) for n in own}:
             how, alike = "name", 1.0
-        elif wanted in {key(n) for n in others}:
+        elif asked & {key(n) for n in others}:
             how, alike = "other name", 1.0
         else:
             alike, within = 0.0, False

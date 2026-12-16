@@ -2,6 +2,7 @@
 
   la-model new FILE --name NAME --outdir DIR [--namespace NS] [--prefix P] [--metamodel MM ...] [--agent IRI]
   la-model inventory MODEL [--find TEXT]
+  la-model types MODEL [--json]
   la-model resolve MODEL [NAME ...] [--type TYPE] [--from FILE] [--json] [--limit N]
   la-model add MODEL SPEC --outdir DIR [--write | --out FILE] [--agent IRI] [--no-fix] [--json]
   la-model register init MODEL REGISTER --source FILE IRI [--source FILE IRI ...]
@@ -53,6 +54,11 @@ def _parser():
     p = sub.add_parser("inventory", help="the elements, relationships and folders, or what a name could mean")
     p.add_argument("model")
     p.add_argument("--find", metavar="TEXT", help="only the elements whose name has these words or is close to it")
+
+    p = sub.add_parser("types", help="the element and relationship types a spec may name: those of the metamodels "
+                                     "the model conforms to, and core's")
+    p.add_argument("model")
+    p.add_argument("--json", action="store_true", help="print one JSON object instead of text")
 
     p = sub.add_parser("resolve", help="what names could mean in the model, before a spec is written")
     p.add_argument("model")
@@ -151,6 +157,9 @@ def main(argv=None):
         if a.command == "inventory":
             from .inventory import inventory
             return inventory(ModelFile(a.model), find=a.find)
+        if a.command == "types":
+            from .typelist import run
+            return run(ModelFile(a.model), as_json=a.json)
         if a.command == "register":
             return _register(a)
     except (ModelError, OSError) as e:

@@ -3,6 +3,7 @@ describes scores in full, and a register with an agent's usual mistakes scores a
 is answered as the case says.
 """
 import contextlib
+import copy
 import importlib.util
 import io
 import json
@@ -135,12 +136,15 @@ class Oracle(Evaluation):
                     self.assertEqual({s[part][k] for k in ("expected", "entries", "found", "right")},
                                      {s[part]["expected"]}, part)
                 self.assertEqual(s["left_out"]["found"], s["left_out"]["expected"])
+                self.assertEqual((s["removals"]["marked"], s["removals"]["not_removed_by_the_case"]),
+                                 (s["removals"]["expected"], []))
                 self.assertEqual(s["types"]["right"], s["types"]["compared"])
                 self.assertEqual(s["types"]["doubt_recorded"], s["types"]["in_doubt"])
                 self.assertEqual(s["relationships"]["inference_marked"], s["relationships"]["inferred"])
                 self.assertEqual(s["quotes"]["located"], s["quotes"]["quotes"])
                 self.assertEqual(s["coverage"]["not_covered"], 0)
-                self.assertEqual((s["views"]["found"], s["views"]["shown"]), (s["views"]["expected"], s["views"]["shows"]))
+                self.assertEqual((s["views"]["found"], s["views"]["shown"], s["views"]["quoted"]),
+                                 (s["views"]["expected"], s["views"]["shows"], s["views"]["asked"]))
                 self.assertEqual(s["candidates"]["within_5"], s["candidates"]["existing"])
                 self.assertEqual((s["bindings"]["wrong"], s["bindings"]["undecided"]), ([], []))
                 self.assertTrue(s["check"]["ready"])
@@ -207,6 +211,39 @@ class AnAgentsRegister(Evaluation):
         s = self.quiet(evaluate.score, case, run)
         self.assertEqual((s["bindings"]["wrong"], s["bindings"]["by_rule"]), ([], 1))
         self.assertEqual(s["answers"]["corrected"], 1)
+
+
+class Removals(Evaluation):
+    def test_a_removal_not_marked_is_missed(self):
+        case = evaluate.Case(os.path.join(CASES, "05-a-negation"))
+        run = self.prepared(case)
+        self.agent_wrote(run, [
+            {"id": "e1", "kind": "element", "name": "Web shop", "type": "ApplicationComponent",
+             "evidence": [q("the web shop does not call")]},
+            {"id": "e2", "kind": "element", "name": "Warehouse", "type": "ApplicationComponent",
+             "evidence": [q("call the warehouse any more")]},
+            {"id": "r1", "kind": "relationship", "type": "Flow", "from": "e1", "to": "e2",
+             "evidence": [q("does not call the warehouse any more")]}])  # the model's, and not marked removed
+        answered = self.quiet(evaluate.answer, case, run)
+        self.assertEqual([a["answer"] for a in answered["answers"]], ["--exact"])
+        s = self.quiet(evaluate.score, case, run)
+        self.assertEqual(s["removals"], {"expected": 1, "marked": 0, "missed": ["Flow Web shop → Warehouse"],
+                                         "not_removed_by_the_case": []})
+        self.assertTrue(s["check"]["ready"])
+
+    def test_what_the_case_adds_loses_its_mark(self):
+        case = evaluate.Case(os.path.join(CASES, "01-several-names"))
+        run = self.prepared(case)
+        sloppy = copy.deepcopy(SLOPPY)
+        sloppy[5]["removed"] = True  # r1, a Flow the case adds
+        self.agent_wrote(run, sloppy)
+        answered = self.quiet(evaluate.answer, case, run)
+        answers = [a["answer"] for a in answered["answers"]]
+        self.assertLess(answers.index('r1: "removed" taken out'), answers.index("r1 --new"))
+        self.assertEqual(answered["failed"], [])
+        s = self.quiet(evaluate.score, case, run)
+        self.assertEqual(s["removals"], {"expected": 0, "marked": 0, "missed": [],
+                                         "not_removed_by_the_case": ["Flow (r1)"]})
 
 
 if __name__ == "__main__":

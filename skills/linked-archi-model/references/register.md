@@ -38,7 +38,7 @@ what each entry is: an element of the model, a new one, or nothing for the model
 | `model` | the IRI of the model the register is for; the commands refuse another model file |
 | `sources` | the texts read (below) |
 | `entries` | what the texts name, each with the quotes that say it (below) |
-| `views` | the views a person may want: `name`; `entries`, the ids of the elements and relationships shown; `viewpoint` and `folder`, optional, as la-view's spec takes them |
+| `views` | the views a person may want: `name`; `entries`, the ids of the elements and relationships shown; `viewpoint` and `folder`, optional, as la-view's spec takes them; `evidence`, the quotes where the text asks for it, as an entry's |
 
 ### sources
 
@@ -51,9 +51,10 @@ what each entry is: an element of the model, a new one, or nothing for the model
 | `media_type` | `text/plain`, `text/markdown`, `text/vtt`, … |
 | `coverage` | how lines no quote uses are accounted for: `{"lines": [first, last], "status": …, "reason": …}`, counted from 1 |
 
-Every line with text on it is accounted for: `used` by a quote of an entry, or marked
-`no-record` (nothing for the model: greetings, small talk), `omitted` (with a `reason`) or
-`unresolved` (not understood; a `reason` helps). A line two statuses are given counts as the
+Every line with text on it is accounted for: `used` by a quote of an entry or a view, or marked
+`no-record` (nothing for the model: greetings, small talk), `omitted` (with a `reason`: an opinion,
+a question answered later, a reason for a change) or `unresolved` (not understood; a `reason`
+helps). Any status may have a `reason`. A line two statuses are given counts as the
 first of `used`, `no-record`, `omitted`, `unresolved`. Blank lines, and a WebVTT or SRT file's
 cue numbers and timings, are not counted.
 
@@ -64,11 +65,17 @@ Every entry has an `id`, unique in the register (an agent's own are written `s1-
 
 | Kind | Keys |
 |---|---|
-| `element` | `name` (one line); `names`, the other names the text uses; `type`, as `la-model add` takes it; `types_considered`, the others it could be; `definition`; `folder`, of the model, by name or IRI; `binding`; `possibly_same_as`, the ids of element entries that may be the same thing |
-| `relationship` | `type`; `from` and `to`, the ids of element entries; `definition`; `binding` |
-| `left-out` | `name`, optional; `reason`: a person, a team, a meeting, an action, an opinion, a decision for the meeting's record, something considered and dropped |
+| `element` | `name` (one line); `names`, the other names the text uses; `type`, as `la-model add` takes it (`la-model types MODEL` lists them); `types_considered`, the others it could be; `definition`; `folder`, of the model, by name or IRI; `removed`; `binding`; `possibly_same_as`, the ids of element entries that may be the same thing |
+| `relationship` | `type`; `from` and `to`, the ids of element entries; `definition`; `removed`; `binding` |
+| `left-out` | `name`, optional; `reason`: a person, a team, a meeting, an action, a decision for the meeting's record, something considered and dropped, a hypothetical |
 
 `merged` lists the ids of the entries made one with it (`register bind ID --same OTHER`).
+
+`removed: true` marks what the text says goes: retired, switched off, no longer called. It is the
+model's element or relationship, which a person removes in la-gram once the model is written,
+or it is left out; it is never new. The commands add to a model and never remove from it: the
+review sheet and `register spec` list what to remove. A relationship to an element that goes is
+not added.
 
 ### evidence
 
@@ -94,7 +101,8 @@ and in the model `<IRI#line=40,42>` (RFC 5147 counts from 0, between lines).
 | `by` | who decided: `person`, or `rule` when a person accepted the list of the same name and type (`--exact`). Entries made one (`--same`) are recorded in the kept entry's `merged` |
 | `candidates` | the IRIs `register review` listed, best first; `[]` when it found none |
 
-A relationship with no binding is new, unless the model has one of its type between its ends.
+A relationship with no binding is new, unless the model has one of its type between its ends, or
+it or one of its ends is `removed`.
 A binding changes nothing in the model: another name the text uses for an element of the model
 is in the register, and not written to the model.
 
@@ -112,6 +120,7 @@ is in the register, and not written to the model.
   that need names apart;
 - two relationship entries of one type between the same ends, as making their ends one can leave
   them: one thing;
+- an entry marked `removed` that is `new`: what goes is the model's, or left out;
 - a quote not where its selector says;
 - a source whose file changed.
 
@@ -121,13 +130,21 @@ is in the register, and not written to the model.
 - two entries bound to one element;
 - a relationship the model has already, not bound to it;
 - a relationship whose end is left out;
+- a relationship marked `removed` that the model does not have between its ends (when the model
+  has one of another type there, the message names it), or one between a new element and
+  another;
+- a relationship that would be added to an element marked `removed`;
+- a relationship the text only implies (every quote of it an `inference`) and no one answered for:
+  it is added only when the person says so (`--new`);
 - a quote not located;
 - lines not accounted for.
 
 **Warnings**, for the person to know: what will be written as asked but may not be meant, such
-as a new element of a name and type the model has.
+as a new element of a name and type the model has, or a view that shows what is left out or
+removed.
 
-`--json` prints `problems`, `open` and `warnings`, each with its `entries`, the `counts`, the
+`--json` prints `problems`, `open` and `warnings`, each with its `entries`, the `counts` (with
+`to_remove`, what is marked `removed` and bound to the model's), the
 `coverage` of each source by status, and `ready`: no problem and nothing open. Exit 1 when there
 is a problem; what is open does not fail the check. A message that suggests an answer writes it
 as `la-model register bind MODEL REGISTER …`.
@@ -138,8 +155,8 @@ as `la-model register bind MODEL REGISTER …`.
 |---|---|
 | `la-model register init MODEL REGISTER --source FILE IRI …` | starts the register: the model's IRI, each source fingerprinted. Never over a register that exists |
 | `la-model register segment REGISTER [--words N] [--overlap N]` | `segments.json` beside it: each source cut where a speaker's turn starts (`Dana:`, `[00:12:34] Dana (PM):`, `**Dana:**`, `<v Dana>`), else at paragraphs and headings, into parts of about N words (2,000), each starting N turns (1) before the previous one ends. A turn or paragraph longer than a part is cut at its lines |
-| `la-model register import REGISTER FILE …` | adds the candidates files the agents wrote: their entries and coverage as they are, every file or none. Names entries of one kind, name and type, to make one or name apart |
-| `la-model register locate REGISTER` | each quote's lines, written into the register. A quote found several times is narrowed by the lines given and then its segment's; one not found, or still in several places, is listed to send back to its segment's agent, with the closest line or the places |
+| `la-model register import REGISTER FILE …` | adds the candidates files the agents wrote: their entries, views and coverage as they are, every file or none. Views whose files would have one name (`view-<name>.yaml`) are one: what they show and their quotes together. Names entries of one kind, name and type, to make one or name apart |
+| `la-model register locate REGISTER` | each quote's lines, an entry's or a view's, written into the register. A quote found several times is narrowed by the lines given and then its segment's; one not found, or still in several places, is listed to send back to its segment's agent, with the closest line or the places |
 | `la-model register check MODEL REGISTER` | as above |
 | `la-model register review MODEL REGISTER [--limit N]` | `review.md` for the person and `resolve.json` beside the register; each entry to decide keeps the candidates listed |
 | `la-model register bind MODEL REGISTER ENTRY ANSWER` | one answer written back (below) |
@@ -155,10 +172,10 @@ not run.
 | Answer | |
 |---|---|
 | `--existing N` | the review's candidate N |
-| `--existing IRI` | an element (for a relationship entry, a relationship) of the model, by IRI, `prefix:local` or local name |
-| `--new` | a new element or relationship |
+| `--existing IRI` | an element (for a relationship entry, a relationship) of the model, by IRI, `prefix:local` or local name. The entry takes its type |
+| `--new` | a new element or relationship; refused for an entry marked `removed` |
 | `--left-out WHY` | nothing for the model, and why |
-| `--same OTHER` | OTHER is this entry too: ENTRY is kept, with its name, type and definition (OTHER's where it has none); OTHER's names, the types it was given, its quotes and its binding go to it, and every relationship and view that named OTHER names ENTRY. Two entries answered differently are refused |
+| `--same OTHER` | OTHER is this entry too: ENTRY is kept, with its name, type and definition (OTHER's where it has none); OTHER's names, the types it was given, its quotes and its binding go to it, and every relationship and view that named OTHER names ENTRY. A name that is one of ENTRY's with an article ("the ERP", "ERP") is kept once. Two left-out entries keep both reasons. When OTHER is marked `removed`, ENTRY is, and `bind` says so when ENTRY was not: the mark may have been the other name's only. Two entries answered differently are refused |
 | `--not-same OTHER` | the two marked `possibly_same_as` are two things |
 | `--unresolved` | to decide again |
 
@@ -175,10 +192,15 @@ not run.
    quotes, and the candidates numbered, each with its type, folder, views and relationships.
 3. **Possibly one thing**: the pairs marked `possibly_same_as`.
 4. **Decided, and the relationships to add**: a relationship is added as it is once its ends are
-   decided; the person leaves out any the model should not have (`--left-out WHY`).
-5. **The views proposed**, each with what it shows: to keep, change or drop in `views`.
-6. **The sources' lines**, by status.
-7. **What else is open, and problems.**
+   decided; the person leaves out any the model should not have (`--left-out WHY`). One the text
+   only implies is shown with its quotes, and added only if the person says so (`--new`).
+5. **To remove in la-gram**: each entry marked `removed`, and what it is: the model's, to remove
+   once the model is written, or left out, or still to decide; with its quotes, which say when it
+   goes (at once, or once what replaces it is live).
+6. **The views proposed**, each with what it shows and its quotes, or marked a proposal when no
+   quote asks for it: to keep, change or drop in `views`.
+7. **The sources' lines**, by status.
+8. **What else is open, and problems.**
 
 A section with nothing to ask says so.
 
@@ -189,7 +211,9 @@ element, and every relationship that is not the model's, each with the entry's i
 A relationship's end is a new element's key, or an existing element's IRI. Every quote becomes a
 part of its document in `source:`, the documents in `sources:` with their files. A new entry the
 model has one of already, as the person decided, is given `duplicate: true`. Do not edit it:
-change the register and write it again.
+change the register and write it again. What the texts remove is in no spec and no view:
+`register spec` lists it (`removals` in `--json`), and its last step to run next is to remove it
+in la-gram, when the texts say it goes.
 
 A view's spec, `view-<name>.yaml`, gives every box and line by IRI. A new element's IRI is the one
 the dry run of `la-model add` mints, so views showing something new are written by

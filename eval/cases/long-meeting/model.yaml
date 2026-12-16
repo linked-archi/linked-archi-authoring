@@ -1,0 +1,58 @@
+# Added to the example model before the run: what Acme modelled since the order events went live,
+# so that the run looks names up in a model of some size.
+source: https://example.org/acme/eval/setup
+elements:
+  - {key: events, name: Order events, type: ApplicationComponent,
+     definition: "Publishes each change of an order once, and keeps the history of every change."}
+  - {key: history, name: Order history, type: DataObject, definition: "Every version of every order."}
+  - {key: stock_service, name: Stock service, type: ApplicationComponent, definition: "Answers what is in stock."}
+  - {key: notifications, name: Notification service, type: ApplicationComponent,
+     definition: "Sends customers e-mails and text messages about their orders."}
+  - {key: erp, name: Legacy ERP, type: ApplicationComponent, definition: "Finance and purchasing, bought in 2009."}
+  - {key: ledger, name: Finance ledger, type: ApplicationComponent, definition: "The general ledger, run as a service."}
+  - {key: invoice, name: Invoice, type: DataObject}
+  - {key: accounts, name: Customer accounts, type: ApplicationComponent,
+     definition: "Customers' logins, addresses and preferences."}
+  - {key: profile, name: Customer profile, type: DataObject}
+  - {key: catalog, name: Product catalog, type: ApplicationComponent, definition: "Every product Acme sells, and its description."}
+  - {key: product, name: Product, type: DataObject}
+  - {key: pricing, name: Pricing engine, type: ApplicationComponent, definition: "Sets the price of each product."}
+  - {key: prices, name: Price list, type: DataObject}
+  - {key: courier, name: Courier gateway, type: ApplicationComponent, definition: "Books parcels with the couriers, and follows them."}
+  - {key: shipment, name: Shipment, type: DataObject}
+  - {key: tracking, name: Order tracking, type: Service}
+  - {key: dwh, name: Data warehouse, type: ApplicationComponent, definition: "Reports on orders, stock and sales."}
+  - {key: support, name: Support desk, type: ApplicationComponent, definition: "Customer service's tickets."}
+  - {key: ticket, name: Ticket, type: DataObject}
+  - {key: cluster, name: Shop cluster, type: Node}
+  - {key: orderdb, name: Order database, type: SystemSoftware}
+  - {key: ship, name: Ship order, type: Process}
+relationships:
+  - {type: Flow, from: Web shop, to: events}
+  - {type: WriteAccess, from: events, to: history}
+  - {type: Flow, from: events, to: Payments}
+  - {type: Flow, from: Payments, to: events}
+  - {type: Flow, from: events, to: Warehouse}
+  - {type: Flow, from: events, to: notifications}
+  - {type: Composition, from: Warehouse, to: stock_service}
+  - {type: ReadAccess, from: stock_service, to: Stock}
+  - {type: Serving, from: stock_service, to: Web shop}
+  - {type: Flow, from: Payments, to: erp}
+  - {type: Flow, from: erp, to: ledger}
+  - {type: WriteAccess, from: erp, to: invoice}
+  - {type: Flow, from: erp, to: Warehouse}
+  - {type: WriteAccess, from: accounts, to: profile}
+  - {type: Serving, from: accounts, to: Web shop}
+  - {type: WriteAccess, from: catalog, to: product}
+  - {type: Serving, from: catalog, to: Web shop}
+  - {type: WriteAccess, from: pricing, to: prices}
+  - {type: Serving, from: pricing, to: catalog}
+  - {type: Flow, from: Warehouse, to: courier}
+  - {type: WriteAccess, from: courier, to: shipment}
+  - {type: Realization, from: courier, to: tracking}
+  - {type: Serving, from: tracking, to: Customer}
+  - {type: Flow, from: events, to: dwh}
+  - {type: WriteAccess, from: support, to: ticket}
+  - {type: Serving, from: cluster, to: Web shop}
+  - {type: Serving, from: orderdb, to: events}
+  - {type: Assignment, from: Warehouse, to: ship}

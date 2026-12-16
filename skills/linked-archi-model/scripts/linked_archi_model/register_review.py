@@ -3,13 +3,15 @@
 `review` looks each element entry's names up in the model, as `la-model resolve` does, and writes
 its report as `resolve.json` beside the register, and `review.md` for the person: first the
 entries that have the name and type of one element of the model, to accept together; then each
-entry to decide, with its quotes and its candidates; what may be one thing; what is decided; how
-the sources' lines are accounted for. The candidates listed are kept in the entry's binding, so
-that an answer can name one by its number.
+entry to decide, with its quotes and its candidates; what may be one thing; what is decided; what
+the texts remove, for the person to remove in la-gram; how the sources' lines are accounted for.
+The candidates listed are kept in the entry's binding, so that an answer can name one by its
+number.
 
 `bind` writes an answer back: an entry is an element (or a relationship) of the model, new, or left
-out, with why; two entries are one, or not. `--exact` binds every entry of the first list, as
-`rule`: the person accepted the list, not each binding. A binding changes nothing in the model.
+out, with why; two entries are one, or not. What the text removes is never new. `--exact` binds
+every entry of the first list, as `rule`: the person accepted the list, not each binding. A
+binding changes nothing in the model.
 """
 import json
 import os
@@ -18,12 +20,12 @@ from . import COMMAND, __version__
 from .add import _a
 from .elements import ElementTypes
 from .findings import Finding
-from .forms import Forms
+from .forms import Forms, resolve_type
 from .names import Contents, key
 from .rdf import ModelError, local
-from .register import _problems, as_json_list, coverage_lines, decided, where
+from .register import _problems, as_json_list, coverage_lines, decided, inferred, where
 from .register_check import check, summary
-from .resolve import RANKS, _Context, _matches, candidates as resolve_candidates, resolve_names
+from .resolve import ARTICLE, RANKS, _Context, _matches, candidates as resolve_candidates, resolve_names
 
 REVIEW = "review.md"
 RESOLVE = "resolve.json"
@@ -139,6 +141,15 @@ def review(model, reg, limit=LIMIT, as_json=False):
     return 0
 
 
+def _label(model, contents, ref):
+    """The model's name of the element a binding names, or None when it names none."""
+    try:
+        iri = model.expand(ref)
+    except ModelError:
+        return None
+    return next((e["label"] for e in contents.elements if e["iri"] == iri), None)
+
+
 def _quote(text):
     text = " ".join(str(text).split())
     return text if len(text) <= QUOTE_LENGTH else text[:QUOTE_LENGTH - 1] + "…"
@@ -208,6 +219,9 @@ def sheet(model, reg, checked, found, exact, rel_exact):
     def name_of(eid):
         return entries.get(eid, {}).get("name") or eid
 
+    def goes(e):
+        return "; the text removes it" if e.get("removed") else ""
+
     out += ["## 1. The same name and type", ""]
     if exact or rel_exact:
         out += ["Each of these has the name and type of one element of the model, or is a relationship the model "
@@ -219,14 +233,14 @@ def sheet(model, reg, checked, found, exact, rel_exact):
                 e = entries[eid]
                 m = next((x for x in found.get(eid, []) if x["iri"] == iri), None)
                 where_drawn = f"; drawn in {', '.join(m['views'])}" if m and m["views"] else ""
-                out.append(f"| {eid} | {e['name']} | {type_name(e)} | `{c(iri)}`{where_drawn} |")
+                out.append(f"| {eid} | {e['name']} | {type_name(e)} | `{c(iri)}`{where_drawn}{goes(e)} |")
             out.append("")
         if rel_exact:
             out += ["| Entry | Relationship | The model's |", "|---|---|---|"]
             for eid, iri in rel_exact.items():
                 e = entries[eid]
                 ends = [entries.get(e["from"], {}).get("name", e["from"]), entries.get(e["to"], {}).get("name", e["to"])]
-                out.append(f"| {eid} | {type_name(e)}: {ends[0]} → {ends[1]} | `{c(iri)}` |")
+                out.append(f"| {eid} | {type_name(e)}: {ends[0]} → {ends[1]} | `{c(iri)}`{goes(e)} |")
             out.append("")
     else:
         out += ["None.", ""]
@@ -246,6 +260,9 @@ def sheet(model, reg, checked, found, exact, rel_exact):
             said.append("Types considered: " + ", ".join(e["types_considered"]) + ".")
         if e.get("definition"):
             said.append(f"Definition: {e['definition']}")
+        if e.get("removed"):
+            said.append("Marked removed: the text says it goes. It is the model's element, which a person removes in "
+                        "la-gram once the model is written, or it is left out.")
         if said:
             out += [" ".join(said), ""]
         evidence = _evidence(reg, e)
@@ -256,8 +273,20 @@ def sheet(model, reg, checked, found, exact, rel_exact):
             out.append("Candidates:")
             out += [f"{i}. {_match(m, c)}" for i, m in enumerate(matches, 1)]
             out.append("")
-            out += [f"Answer: existing *N* (one of the candidates), existing *IRI*, new, or left out and why: "
-                    f"`la-model register bind MODEL REGISTER {eid} --existing N`, `--new` or `--left-out WHY`.", ""]
+            if e.get("removed"):
+                if not any(m["match"] in ("name", "other name") for m in matches):
+                    # A close name is a lead, and what is bound here is what the person removes in la-gram.
+                    out += ["None of them is named so: the one bound is the one removed from the model. Bind one only "
+                            "if the text means it by another name; what the model does not have, or no longer has, is "
+                            "left out.", ""]
+                out += [f"Answer: existing *N* (one of the candidates), existing *IRI*, or left out and why: "
+                        f"`la-model register bind MODEL REGISTER {eid} --existing N` or `--left-out WHY`.", ""]
+            else:
+                out += [f"Answer: existing *N* (one of the candidates), existing *IRI*, new, or left out and why: "
+                        f"`la-model register bind MODEL REGISTER {eid} --existing N`, `--new` or `--left-out WHY`.", ""]
+        elif e.get("removed"):
+            out += ["The model has nothing of that name, or close to it: nothing to remove, unless it goes by another "
+                    "name (existing *IRI*); else left out and why.", ""]
         else:
             out += ["The model has nothing of that name, or close to it. A lookup that finds nothing speaks for this "
                     "model only: new, existing *IRI*, or left out and why.", ""]
@@ -275,10 +304,13 @@ def sheet(model, reg, checked, found, exact, rel_exact):
 
     out += ["## 4. Decided, and the relationships to add", "",
             "A relationship to add is added as it is once its ends are decided: leave out any the model should not "
-            "have (`la-model register bind MODEL REGISTER ID --left-out WHY`).", ""]
+            "have (`la-model register bind MODEL REGISTER ID --left-out WHY`). One the text only implies is added "
+            "only if you say so.", ""]
     lines = []
     for e in reg.entries:
         state, b = decided(e), e.get("binding") or {}
+        if e.get("removed"):  # in 5
+            continue
         if e.get("kind") == "relationship":
             what = f"{e['id']} {type_name(e)}: {name_of(e.get('from'))} → {name_of(e.get('to'))}"
             if state == "existing":
@@ -286,7 +318,13 @@ def sheet(model, reg, checked, found, exact, rel_exact):
             elif state == "left-out":
                 lines.append(f"- {what}: left out, {b.get('reason')} (by {b.get('by')})")
             elif e["id"] not in rel_exact and not checked.in_model.get(e["id"]):  # the model's are in 1
-                lines.append(f"- {what}: to add" + (f" (by {b.get('by')})" if state == "new" else ""))
+                if state == "unresolved" and inferred(e):
+                    lines.append(f"- {what}: inferred, no quote states it: to add only if you say so (`--new`), else "
+                                 "`--left-out WHY`")
+                    lines += [f"  > {_quote(ev.get('quote', ''))} — {_place(reg, ev)}"
+                              for ev in e.get("evidence") or [] if isinstance(ev, dict)]
+                else:
+                    lines.append(f"- {what}: to add" + (f" (by {b.get('by')})" if state == "new" else ""))
         elif e.get("kind") == "left-out":
             lines.append(f"- {e['id']} {('“' + e['name'] + '” ') if e.get('name') else ''}left out: {e.get('reason')}")
         elif state == "existing":
@@ -297,28 +335,71 @@ def sheet(model, reg, checked, found, exact, rel_exact):
             lines.append(f"- {where(e)}: left out, {b.get('reason')} (by {b.get('by')})")
     out += (lines or ["Nothing yet."]) + [""]
 
-    out += ["## 5. The views proposed", ""]
+    out += ["## 5. To remove in la-gram", ""]
+    gone = [e for e in reg.entries if e.get("kind") in ("element", "relationship") and e.get("removed")]
+    if gone:
+        out += ["The texts say these go. The commands add to a model and never remove from it: once the model is "
+                "written, remove each of the model's in la-gram, when its quotes say it goes (at once, or once what "
+                "replaces it is live). One the model does not have is left out "
+                "(`la-model register bind MODEL REGISTER ID --left-out WHY`).", ""]
+        for e in gone:
+            state, b, eid = decided(e), e.get("binding") or {}, e["id"]
+            if e["kind"] == "relationship":
+                what = f"{eid} {type_name(e)}: {name_of(e.get('from'))} → {name_of(e.get('to'))}"
+            else:
+                what = f"{eid} “{e.get('name')}” ({type_name(e)})"
+            listed = exact.get(eid) or rel_exact.get(eid)
+            said = [x[len(where(e)) + 2:] for x in checked.open + checked.problems if x.startswith(where(e) + ": ")]
+            if state == "existing":
+                # An element as the model names it: what goes is plain, even when the text named it otherwise.
+                label = _label(model, checked.contents, b.get("iri")) if e["kind"] == "element" else None
+                named = f"“{label}”, " if label else ""
+                how = f"the model's {named}`{c(b.get('iri', ''))}` (by {b.get('by')})"
+            elif state == "left-out":
+                how = f"left out, {b.get('reason')} (by {b.get('by')})"
+            elif listed:
+                how = f"the model's `{c(listed)}`, in the list of 1"
+            elif e["kind"] == "element" and state == "unresolved":
+                how = "to decide, in 2"
+            elif said:
+                how = said[0]
+            else:
+                how = "to decide, once its ends are decided"
+            out.append(f"- {what}: {how}")
+            out += [f"  > {_quote(ev.get('quote', ''))} — {_place(reg, ev)}"
+                    for ev in e.get("evidence") or [] if isinstance(ev, dict)]
+        out.append("")
+    else:
+        out += ["None.", ""]
+
+    out += ["## 6. The views proposed", ""]
     if reg.views:
-        out += ["Keep, change or drop each in the register's `views`; each is drawn once the specs are written.", ""]
+        out += ["Keep, change or drop each in the register's `views`; each is drawn once the specs are written. Its "
+                "quotes are where the text asks for it; one no quote asks for is a proposal.", ""]
         for v in reg.views:
             refs = [x for x in v.get("entries") or [] if x in entries] if isinstance(v.get("entries"), list) else []
             shown = [name_of(x) for x in refs if entries[x].get("kind") == "element"]
             rels = sum(1 for x in refs if entries[x].get("kind") == "relationship")
             more = "".join(f", {k} {v[k]}" for k in ("viewpoint", "folder") if v.get(k))
+            asked = [ev for ev in v.get("evidence") or [] if isinstance(ev, dict)] \
+                if isinstance(v.get("evidence"), list) else []
             out.append(f"- **{v.get('name')}**{more}: {', '.join(shown) or 'no element'}"
-                       + (f"; {rels} relationship{'s' if rels != 1 else ''}" if rels else ""))
+                       + (f"; {rels} relationship{'s' if rels != 1 else ''}" if rels else "")
+                       + ("" if asked else "; proposed, no quote asks for it"))
+            # Every quote: one asks for the view, another often says what it shows.
+            out += [f"  > {_quote(ev.get('quote', ''))} — {_place(reg, ev)}" for ev in asked]
         out.append("")
     else:
         out += ["None proposed.", ""]
 
-    out += ["## 6. The sources' lines", ""]
+    out += ["## 7. The sources' lines", ""]
     if checked.coverage:
         out += ["```", *[x[2:] for x in coverage_lines(checked.coverage)], "```", ""]
     else:
         out += ["No source could be read.", ""]
 
     still = [x for x in checked.open if getattr(x, "what", None) != "decide"]
-    out += ["## 7. What else is open, and problems", ""]
+    out += ["## 8. What else is open, and problems", ""]
     if still or checked.problems:
         out += [f"- open: {x}" for x in still] + [f"- problem: {x}" for x in checked.problems] + [""]
     else:
@@ -398,8 +479,21 @@ def _answer(model, reg, e, existing, new, left_out, unresolved, by):
         if rel is None:
             raise ModelError(f"{existing} is no relationship of the model")
         e["binding"] = {"state": "existing", "iri": iri, "by": by, **keep}
-        return f"{eid}: existing, the model's {local(rel['type'] or '')} {c(iri)}"
+        note = ""
+        if rel["type"]:
+            try:
+                wanted, _ = resolve_type(model, Forms(), e.get("type"))
+            except ModelError:
+                wanted = None
+            if wanted != rel["type"]:
+                # The model's relationship is what it is: the entry takes its type, as an element entry does.
+                e["type"] = c(rel["type"]) if ":" in c(rel["type"]) else rel["type"]
+                note = f"; its type is now the relationship's, {local(rel['type'])}"
+        return f"{eid}: existing, the model's {local(rel['type'] or '')} {c(iri)}{note}"
     if new:
+        if e.get("removed"):
+            raise ModelError(f"{eid} is marked removed: the text says it goes, so it is the model's (--existing) or "
+                             "left out (--left-out WHY), not new")
         e["binding"] = {"state": "new", "by": by, **keep}
         return f"{eid}: new"
     if left_out is not None:
@@ -489,11 +583,14 @@ def _merge(reg, keep, gone_id):
                          f"or set one to be decided again (--unresolved), first")
     if kind == "element":
         names = [n for n in [*(keep.get("names") or []), gone.get("name"), *(gone.get("names") or [])] if n]
-        seen, own = set(), key(keep.get("name", ""))
+
+        def bare(n):  # "the ERP" is ERP
+            return key(ARTICLE.sub("", str(n).strip()) or n)
+        seen, own = set(), bare(keep.get("name", ""))
         merged_names = []
         for n in names:
-            if key(n) != own and key(n) not in seen:
-                seen.add(key(n))
+            if bare(n) != own and bare(n) not in seen:
+                seen.add(bare(n))
                 merged_names.append(n)
         if merged_names:
             keep["names"] = merged_names
@@ -515,6 +612,14 @@ def _merge(reg, keep, gone_id):
     for k in ("definition", "folder", "name", "reason"):
         if not keep.get(k) and gone.get(k):
             keep[k] = gone[k]
+    if kind == "left-out" and gone.get("reason") and gone["reason"] != keep.get("reason"):
+        keep["reason"] = f"{keep['reason']}; {gone['reason']}"  # each says why, for the record
+    marked = ""
+    if gone.get("removed"):  # what one of them says goes, the one thing goes
+        if not keep.get("removed"):
+            marked = (f"; {kid} is now marked removed, as {gone_id} was: take \"removed\" out of {kid} if the text "
+                      "does not remove it")
+        keep["removed"] = True
     if kind != "left-out":
         if a.get("state", "unresolved") == "unresolved" and b:
             keep["binding"] = dict(b)
@@ -545,5 +650,5 @@ def _merge(reg, keep, gone_id):
             v["entries"] = list(dict.fromkeys(kid if x == gone_id else x for x in v["entries"]))
     reg.data["entries"] = [e for e in reg.data["entries"] if e is not gone]
     return f"{kid} and {gone_id}: one thing, {kid}" + (f" (also called {', '.join(repr(n) for n in keep['names'])})"
-                                                      if kind == "element" and keep.get("names") else "")
+                                                      if kind == "element" and keep.get("names") else "") + marked
 

@@ -425,7 +425,7 @@ class Sources(Work):
         # Windows line endings and a byte order mark, which RFC 5147 does not count.
         self.notes = {"iri": NOTES, "file": self.write("notes.md", NOTES_TEXT, "\r\n", bom=True)}
         self.transcript = {"iri": TRANSCRIPT, "file": self.write("transcript.txt", [
-            "00:12:34 Ana: Atlas will be retired by the end of next year.",
+            "00:12:34 Ana: Orbit will be retired by the end of next year.",
             "00:13:01 Ben: Then the order events move to the new broker."])}
 
     def part(self, **ref):
@@ -458,7 +458,7 @@ class Sources(Work):
         self.assertEqual(self.part(document="notes", quote=twice, lines=[6, 7]), NOTES + "#line=6,7")
         self.assertIn("the quote is not in notes.md; the closest line is 6: '- Payments reads the order events.'",
                       self.refused(document="notes", quote="Payments writes the order events"))
-        self.assertIn("a quote is found in the document's file", self.refused(iri=NOTES, quote="Atlas"))
+        self.assertIn("a quote is found in the document's file", self.refused(iri=NOTES, quote="Orbit"))
 
     def test_names_the_time_of_a_recording_as_media_fragments_does(self):
         self.assertEqual(self.part(iri=RECORDING, time=[754, 781.5]), RECORDING + "#t=754,781.5")
@@ -496,12 +496,12 @@ class Sources(Work):
         self.assertIn(f"derived from (prov:wasDerivedFrom):\n  1. <{NOTES}#line=3,4>\n  2. <{NOTES}#line=3,5>\n"
                       f"  3. <{NOTES}>\n  4. <{ADR}>\n", out)
         # One source for everything: listed once.
-        code, out = self.run_add(self.spec({"source": ADR, "elements": [{"name": "Atlas", "type": "Node"}]}))
+        code, out = self.run_add(self.spec({"source": ADR, "elements": [{"name": "Orbit", "type": "Node"}]}))
         self.assertIn(f"derived from (prov:wasDerivedFrom), for everything added:\n  <{ADR}>\n", out)
 
     def test_says_once_what_is_wrong_with_the_change_s_source(self):
         spec = {"sources": {"review": {"iri": NOTES, "file": "minutes.md"}}, "source": {"document": "review"},
-                "elements": [{"name": "Atlas", "type": "Node"}, {"name": "Broker", "type": "Node"}]}
+                "elements": [{"name": "Orbit", "type": "Node"}, {"name": "Broker", "type": "Node"}]}
         code, out = self.run_add(self.spec(spec))
         self.assertEqual(code, 1, out)
         problems = self.problems(out)
@@ -586,6 +586,32 @@ class Inventory(Work):
         self.assertIn("nothing named like 'zeppelin'", out)
 
 
+class Types(Work):
+    def test_lists_the_types_a_spec_may_name_as_it_names_them(self):
+        from linked_archi_model.elements import ElementTypes, resolve
+        from linked_archi_model.forms import Forms, resolve_type
+        from linked_archi_model.names import Contents
+        from linked_archi_model.typelist import run
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = run(ModelFile(self.model), as_json=True)
+        self.assertEqual(code, 0)
+        found = json.loads(out.getvalue())
+        elements = {e["type"]: e for e in found["elements"]}
+        self.assertEqual((elements["ApplicationComponent"]["band"], elements["ApplicationComponent"]["metamodel"]),
+                         ("Application Domain", "ArchiMate 4.0 Metamodel"))
+        self.assertNotIn("ApplicationService", elements)  # ArchiMate 3.2's: the model conforms to 4.0
+        relationships = [r["type"] for r in found["relationships"]]
+        self.assertIn("Serving", relationships)
+        self.assertIn("arch:Association", relationships)  # core's, as ArchiMate's is Association
+        # Each means its own type when a spec names it so.
+        model, table, forms = ModelFile(self.model), ElementTypes(), Forms()
+        contents = Contents(model)
+        for e in found["elements"]:
+            self.assertEqual(resolve(model, table, contents, e["type"])[0], e["iri"], e["type"])
+        for r in found["relationships"]:
+            self.assertEqual(resolve_type(model, forms, r["type"])[0], r["iri"], r["type"])
+
+
 class Resolve(Work):
     def run_resolve(self, names=(), type_=None, path=None, as_json=False, limit=5):
         from linked_archi_model.resolve import run
@@ -620,6 +646,16 @@ class Resolve(Work):
                          ("close", [("Stock", "close")]))
         self.assertEqual(self.looked_up("Stock figures", type_="ApplicationComponent")["Stock figures"]["status"],
                          "none")
+
+    def test_reads_a_name_without_its_article(self):
+        # A text names things with an article, a model does not: "the payments" is Payments' own name.
+        found = self.looked_up("the payments")["the payments"]
+        self.assertEqual((found["status"], found["matches"][0]["name"], found["matches"][0]["match"]),
+                         ("one", "Payments", "name"))
+        # Of the type asked for, "the card" has a word of "Card payment", as "card" has.
+        for name in ("card", "the card"):
+            found = self.looked_up(name, type_="Service")[name]
+            self.assertEqual([(m["name"], m["match"]) for m in found["matches"]], [("Card payment", "close")], name)
 
     def test_puts_an_element_of_another_type_after_those_of_the_type(self):
         found = self.looked_up("Payment", type_="ApplicationComponent")["Payment"]

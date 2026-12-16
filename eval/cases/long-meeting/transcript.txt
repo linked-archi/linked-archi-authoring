@@ -1,0 +1,405 @@
+Acme quarterly architecture review, 2026-12-15
+Present: Dana, Lee, Priya, Marco, Aisha, Sam, Tomás, Kim
+
+Dana: Good morning, everyone, and welcome to the last architecture review of the year. I know it's the week before the holidays and half of you would rather be anywhere else, so I'll try to keep us on time. We have a full agenda.
+Sam: Is there coffee? The machine on the third floor is broken again.
+Dana: There's coffee at the back, and there are pastries, which Marco brought, so be nice to Marco.
+Marco: I accept compliments in writing.
+Dana: Four topics today. First, the ERP, and what happens to its work after June. Second, returns, which Aisha has been working on since September. Third, customer accounts and the support desk, which is Kim's. Fourth, search, which is Tomás's. If we have time at the end, a few loose ends from the order events work, and then the pictures we want for the board pack in January.
+Kim: Is the recording on?
+Dana: It is. The transcript goes to the architecture channel afterwards, as usual, and Lee turns it into proposed changes to the model. Someone reviews every one of them before anything is approved, so don't worry if you misspeak.
+Lee: Right. One request from me: please say the names of systems as clearly as you can. "The thing Marco built" doesn't help anyone, least of all me in three weeks' time.
+Marco: I'll try not to take that personally.
+Lee: You built a lot of things, that's the problem.
+Dana: Before we start, two announcements. The review in January moves to the twentieth, because of the board meeting, and from February we meet every six weeks instead of every quarter. There's simply too much changing for four meetings a year.
+Priya: Every six weeks is fine, as long as they're not on a Monday.
+Dana: Thursdays. I checked everyone's calendar, which took longer than writing the agenda.
+Tomás: Do we still get pastries every six weeks?
+Marco: Not from me.
+Dana: Let's start. Priya, the ERP is yours.
+Priya: Thanks, Dana. So, as most of you know, the Legacy ERP has been with us since 2009. It was bought when we were a fifth of our size, and it has been patched and extended ever since. It does three jobs for us today: finance, invoicing and purchasing. The contract ends on the thirtieth of June, and we are not renewing it. We decided that in the steering group in November, and the money for the replacement is approved. So the question for this room is not whether, but how we split up its work, and in what order.
+Sam: Three jobs, so three new homes?
+Priya: Two new homes and one that already exists. Finance is the easy part. The Finance ledger already exists: we moved the general ledger to the hosted service last spring, and the accountants are happy with it, which is not something I say often. After June, the ledger has to get its figures from somewhere else, and that's where the second job comes in.
+Lee: Invoicing.
+Priya: Invoicing. We'll build a new Invoicing service, a small application component of our own. It writes the Invoice records, one for each paid order, and it posts each invoice to the Finance ledger.
+Marco: Posts as in a file once a night, or each invoice as it happens?
+Priya: Each invoice as it happens. The overnight batch is one of the things we want to get rid of. When the batch fails, nobody notices until the accountants open their screens the next morning, and then it's my phone that rings.
+Lee: Where does the invoicing service learn that there's something to invoice?
+Priya: From the feed. When an order is paid, a paid event goes out on the feed. The invoicing service reads the paid orders from Order events and invoices them, one by one.
+Sam: Paid, or shipped? In some countries you have to invoice on shipment, not on payment.
+Priya: Good question, and I asked the same one. We invoice on payment everywhere today, and the finance team wants to keep it that way for now. If one of the countries changes its rules, we'll revisit it, but not this year.
+Dana: Let's keep that as an open question for finance, but it's not something for the model.
+Lee: Agreed. It changes when the invoicing service invoices, not what talks to what.
+Marco: One thing on the invoice data itself. The ERP has seventeen years of invoices in it. We are not moving all of them into the new service. We move the open ones, the ones that aren't paid yet, and everything else goes to the archive, where the auditors can still find it.
+Dana: Who's doing that migration?
+Marco: Me. I'll migrate the open invoices by the end of May, so that we have a month in which both are running and we can compare the numbers.
+Dana: Good. Then the third job.
+Priya: Purchasing. Today, when stock runs low, the ERP raises a purchase order, and one of the buyers checks it and sends it on. We'll replace that part with a Replenishment service.
+Sam: Ours, or bought?
+Priya: Ours. The warehouse team builds it; they know the stock better than anyone.
+Kim: I wrote half of the requirements for that when I was still on the warehouse side, so be gentle with it.
+Priya: We will. The Replenishment service reads the Stock data every hour, and when an item runs low it tells the Warehouse what to expect, so that the goods-in people know what's arriving. That's all it does for now. The buyers still send the purchase orders themselves, by e-mail; automating that is next year's project.
+Lee: So it reads Stock, and sends to the Warehouse. Nothing to the suppliers.
+Priya: Nothing to anyone outside, no.
+Tomás: Can I ask a naive question? Why not keep purchasing in the ERP for another year and only move finance now? It sounds like a lot at once.
+Priya: Because it's one licence. Half an ERP costs exactly the same as a whole one. I asked the vendor, twice.
+Tomás: Fair enough.
+Dana: So after June, the ERP is switched off completely.
+Priya: Switched off completely. On the first of July it is gone. Please take it out of the model then too. I don't want the board looking at a picture with a system in it that we don't pay for any more.
+Lee: Noted. And Payments? If I remember the model right, Payments sends the ERP every payment it takes today.
+Priya: It does. Payments stops sending to the ERP the day the invoicing service is live. From then on, the payment details travel with the paid event, so nobody needs a direct line to anything.
+Marco: That's planned for April. The invoicing service goes live in April, and for May and June the ERP keeps running beside it, read-only, so that we can check every invoice against the old one.
+Sam: Read-only how? Who stops people from posting into it out of habit?
+Marco: We take the posting rights away on the first of May. Finance has agreed, they even suggested it.
+Dana: And who owns all of this, so I know who to chase?
+Priya: The switch-off is mine. The Invoicing service is owned by the finance systems team, which is Marco's team. Replenishment is the warehouse team's, as I said.
+Lee: For the model I'll leave the teams out today. Ownership is something we add by hand in la-gram, and I'd rather do it properly for every component than half of it from one meeting.
+Dana: Fine by me. Any risks we should write down?
+Marco: The usual one. Every report anyone ever built on the ERP's database stops working on the first of July. We found forty-three of them so far. Most are dead, some are not.
+Priya: We're sending a list to every department in January. Whatever nobody claims by March is not migrated.
+Dana: That's brave.
+Priya: That's the only way it ever gets done.
+Sam: What happens to the ERP's servers?
+Marco: They're the vendor's; it's hosted. On the first of July the vendor turns them off, and after we've taken our copy of the data they send us a certificate that theirs is destroyed.
+Sam: Then I have nothing to do, which is my favourite kind of project.
+Kim: Will customers notice anything? An invoice that looks different, a different number?
+Priya: The invoice numbers change, yes. The new ones start with the year, the old ones don't. The layout stays the same; the design team copied it to the millimetre.
+Kim: Then my team needs a sentence for customers who ask why the number changed. Can you send me one?
+Priya: I'll send you one in March, before the first new invoice goes out.
+Tomás: And the cutover weekend? Is there one?
+Marco: There isn't, and that's the beauty of running both for two months. In April we switch invoicing over, and the same day the ERP stops invoicing; from then on, it only keeps what it has. Nobody works through a weekend.
+Dana: I'll believe that when I see it.
+Marco: You'll see it in April.
+Priya: One more thing, for the auditors. Every invoice has to be kept for ten years, the new ones as well as the old ones, and the auditors want to find any of them within a day.
+Lee: That's a rule for how long we keep things, not a change to what talks to what. I'll leave it out of the model.
+Priya: Fine, as long as the auditors can find them.
+Dana: Fine. Anything else on the ERP?
+Priya: Only the dates, for the record. Invoicing service live in April. Open invoices migrated by the end of May. ERP read-only in May and June. Switched off on the thirtieth of June.
+Dana: Thank you, Priya. That's very clear, which I can't say about every topic we'll have today.
+Dana: Next, returns. Aisha.
+Aisha: Thanks, Dana. I'm the product owner for returns, for those who haven't met me yet; I joined from the stores side in the summer. Returns today are, to put it kindly, a mess. A customer e-mails customer service, someone in Kim's team fills in a spreadsheet, the warehouse gets a printout, and the refund is done by hand, by someone who logs into Payments and types in the amount. It takes nine days on average. The record is forty-one.
+Kim: The spreadsheet has its own spreadsheet now. I'm not joking.
+Aisha: She isn't. So what we want is a proper Returns service. A new application component, ours, that takes a return from the moment the customer asks for it to the moment the money is back on their card.
+Lee: Walk us through it from the customer's side.
+Aisha: The customer starts a return in the web shop, on the order page, where they pick the items and a reason. Then the web shop hands it to the returns service, and from there on the returns service runs it. It records the return request, it books the return parcel with the courier, and when the parcel arrives at the warehouse, it gets the refund done.
+Lee: Let me take that in pieces, because there's a lot in it. The Returns service is new. It keeps a record of each return; what did you call it?
+Aisha: A return request. Each return request has the order, the items, the reason, and where the return is: asked, booked, received, refunded.
+Lee: Return request, a data object, new, written by the returns service.
+Aisha: Written only by the returns service, yes. Nobody else changes it. Customer service can look, but they look through the returns service's screens.
+Sam: How does the returns service know what was in the order? Does it call the web shop for it?
+Aisha: No, and that's the part I like. It reads the order from the Order history. Everything that ever happened to an order is in there already, so the returns service doesn't need to ask anyone.
+Sam: Good. The web shop has enough callers already.
+Lee: So the returns service reads Order history, and doesn't call the web shop. And the parcel?
+Aisha: The courier gateway books the return parcel for the returns service, the same way it books our outgoing parcels. The returns service asks for a label, the gateway books it with the courier and answers with the label, and the customer gets it as a PDF to print, or a code to show at the parcel shop.
+Sam: So the gateway serves the returns service, rather than the returns service sending it anything?
+Aisha: That's how I'd draw it, yes. The returns service asks, the gateway answers.
+Lee: Courier gateway serves the Returns service. Fine. Do the couriers need to change anything?
+Aisha: They say it's a small change on their side; returns labels are a standard thing for them. Our courier people looked at it in October.
+Kim: Can a customer drop the parcel at any parcel shop, or only at the courier's own?
+Aisha: At any of the courier's parcel shops, and there are about four thousand of them. Or they book a pickup from home, which costs them a little, unless they're a member.
+Kim: Members again.
+Aisha: Members get everything.
+Priya: And customers without a printer? My mother doesn't have one.
+Aisha: That's the code. They show the code on their phone at the parcel shop, and the shop prints the label. We tested it with twenty colleagues in November; the only one who couldn't do it had a flat battery.
+Priya: My mother doesn't have that kind of phone either.
+Aisha: Then she calls Kim's team, and they send the label by post. We kept that, for exactly that reason.
+Tomás: What if a customer returns half an order?
+Aisha: Then the return request has half the items. One order can have several return requests, too, if they change their mind twice. We designed for that from the start, because the stores taught me that customers always change their mind twice.
+Lee: And the refund?
+Aisha: When the warehouse confirms the parcel came back, and the goods are fine, the returns service asks Payments to refund the customer. Payments does the refund as it does today, the only difference is that a system asks for it instead of a person.
+Priya: Through the payment gateway?
+Aisha: Through the payment gateway, yes. Sorry, no, through Payments. We haven't had a separate payment gateway since the migration; I keep calling it that because the stores did.
+Priya: Everybody does. The old name never dies.
+Lee: So a Flow from the Returns service to Payments, for the refund.
+Aisha: Yes. And Payments publishes the refund on the feed, the same way it publishes payments, so finance sees it without anyone telling them.
+Priya: Which means the invoicing service will see refunds too. We'll need credit notes.
+Marco: Add it to my list. My list is getting long.
+Kim: How do my agents see a return, when a customer calls about one?
+Aisha: Through the returns service's own screens. One more screen, I know, I'm sorry.
+Kim: One more screen is still better than a spreadsheet.
+Sam: What about fraud? People send back a brick in the box. It happened twice last year.
+Aisha: The warehouse checks every parcel before the refund is asked for. If the goods aren't fine, the return request waits for a person in the warehouse, and they decide. The returns service doesn't decide anything about fraud; it waits.
+Priya: How long does the customer wait for the money, then?
+Aisha: Three days from the parcel arriving, at most, in the plan. Today it's nine days on average, so even if we miss the plan, we're better.
+Kim: What does the customer see in all this? Today they hear nothing until the money arrives, and then they call us to ask where it is, which is half of my team's calls in January.
+Aisha: That's the other big change. When a return is accepted, the customer gets an e-mail, just like the ones they get for their orders. And another one when the refund is done, with the amount.
+Kim: Thank you. Honestly.
+Sam: Same e-mails, same templates?
+Aisha: Same look, new templates. The design team is working on them; they'll be ready long before we are.
+Lee: Is there a name for the whole journey? I'd like to give the process a name in the model.
+Aisha: We call it handling a return. From the customer's request to the money back, the whole thing.
+Lee: Then that's a process, Handle return, and the returns service is assigned to it. You could argue it's a function, since we do it all year round, but each return has a start and an end, so I'd call it a process.
+Sam: I'd call it a process too. A function would be "returns" as a department.
+Aisha: I'll take your word for it.
+Dana: Did we look at buying something instead of building?
+Aisha: We did. We looked at buying a returns portal from one of the big vendors. It was quick to set up, and the demo was nice, but it wanted its own customer accounts, and its own copy of every order. We'd have had two places where a customer's address lives. We dropped it in October.
+Dana: Good. I remember the slides.
+Tomás: What about the shops? People return things in shops all the time.
+Aisha: We don't have shops. If we ever take returns in the shops, the returns service would need a screen at the counter, and some way to refund cash, but there are no shops in any plan I've seen, so that's for someday.
+Lee: Then the shops stay out of the model.
+Sam: Where does it run? Please say the shop cluster.
+Aisha: The returns service will run on the shop cluster. Sam's team already said yes, I have the e-mail.
+Sam: I said yes to a sizing, not to everything you'll put on it. But yes.
+Dana: When does it go live?
+Aisha: Returns go live in September. We decided that last week with the customer service leads: not before the summer sale, because nobody wants a new system in the busiest month.
+Kim: Not in July, please. Not in July.
+Aisha: Not in July. And before Christmas I'll write the decision record for returns, so that everything we said today is somewhere other than this transcript.
+Lee: Please link the record when it's up; I'll point the model at it.
+Dana: Questions on returns? No? Then thank you, Aisha. That was much more than we had in October.
+Dana: Let's take a five-minute break before the next one. Coffee's at the back, and so are the last pastries.
+Sam: Are there any of the cinnamon ones left?
+Marco: There were never any cinnamon ones. That was last month.
+Dana: Right, let's go on. Customer accounts and the support desk. Kim.
+Kim: Thanks. I have two things, one small and one that legal cares about, so it's not small at all. The small one first. My agents in customer service work in the Support desk all day; every ticket, every phone call, every chat is in there. And every time a customer calls, they look the customer up a second time, in the back-office screens of the web shop, to see their address, their orders, whether they're a member. Two screens, twice the typing, and people get it wrong when they're in a hurry.
+Lee: So you'd like the customer's details next to the ticket.
+Kim: Exactly that. The profile next to the ticket. The address, the phone number, the preferences, the membership.
+Lee: That's the Customer profile, and the Customer profile is written by Customer accounts. Only by Customer accounts.
+Kim: Yes, the account service. Everyone in my team calls it the account service, I didn't even know its proper name until last week.
+Sam: Half the company calls it accounts, which is worse, because finance also has accounts.
+Priya: Finance has had accounts since before there was a web shop. We win.
+Kim: So, what we'd like: the support desk reads the customer profile. Only reads it. My agents must not change an address on the phone; that's a security rule, after what happened in the spring. If the customer wants a new address, they change it themselves, in the web shop.
+Sam: Reads it directly from the database, or through the account service's API?
+Kim: I'd think through the API, but that's your call, not mine.
+Sam: Through the API, please. The account service already has a read API, the web shop uses it for every page with your name on it. The support desk would just be one more client of the same API.
+Lee: For the model, then, I'd say the support desk reads the Customer profile. Whether we draw the API as an interface of its own is a separate cleanup, and not one for today.
+Kim: Fine by me, as long as my people get one screen.
+Tomás: Will the support desk cache the profiles? If it does, someone will see an old address.
+Sam: No cache. The read API is fast enough, and the support desk has maybe two hundred users at the busiest hour.
+Kim: Two hundred and forty, in January.
+Sam: Still fine.
+Aisha: Will the support desk see returns in the profile?
+Kim: No, the profile is the customer, not their orders. Orders and returns stay where they are.
+Marco: What about the membership? Is that in the profile too?
+Kim: The membership level is in the profile, yes, and my agents need it, because members get free returns.
+Aisha: That's news to me.
+Kim: It's been the rule since the summer. I'll send you the policy.
+Aisha: Please do, before I write the decision record.
+Dana: And we're not changing how customers log in, are we? I had three e-mails about that this week.
+Kim: We're not changing how customers log in. Nothing about logins, passwords or the login page changes. This is only about my agents' screens.
+Dana: Good, I'll answer the e-mails. The second thing.
+Kim: The second thing is deletion. When a customer asks us to delete their data, which happens about two hundred times a month now, the account service deletes the profile. That part works. But the data warehouse keeps a copy of every customer in its reports, forever, and legal says that is not acceptable.
+Sam: The warehouse? The warehouse has customer data?
+Kim: The data warehouse, the reporting one. Not the Warehouse that ships the parcels.
+Sam: Sorry, yes. Too many warehouses.
+Lee: We should rename one of them one day. Not today.
+Kim: So the plan is: when a customer is deleted, the account service will tell the data warehouse to delete it too. The data warehouse team says they can take a deletion message and remove the customer from every table within a day.
+Priya: Does that break the finance reports? We need to know what we sold, even if we forget who bought it.
+Kim: They keep the sales, they remove the person. The orders stay, with the customer's number replaced by a dash.
+Priya: Then I'm fine.
+Tomás: How do you test a deletion? You can't look for something that isn't there.
+Kim: The data warehouse team has a test customer, called Test Testerson, whom they delete every night and create again every morning. If he's still there at noon, someone gets an alert.
+Sam: Poor Test Testerson.
+Kim: He's been deleted more often than anyone in the company. He doesn't mind.
+Dana: And legal is happy with a day?
+Kim: Legal says a month is the law, and a day is what they'd like. A day makes everyone happy.
+Lee: So that's a Flow from Customer accounts to the Data warehouse: the deletions. New.
+Kim: Yes.
+Marco: What about the CRM? Marketing has every customer in it too.
+Kim: The CRM is marketing's. It's in their own model, they keep it themselves, and they have their own deletion process; their architect showed it to me last month. Not ours to draw.
+Lee: Then I leave the CRM out of our model. If they want a line from us to them one day, they'll ask.
+Dana: How long does this take?
+Kim: The support desk part, two sprints, if Sam's team gives us the API keys. The deletion part is mostly the data warehouse team's work, and they say February.
+Sam: You'll have the keys on Monday.
+Dana: Then thank you, Kim. That was the quickest topic of the morning.
+Kim: Because I've been asking for it for two years.
+Dana: Search. Tomás, you've been patient.
+Tomás: Thanks. I'll start with a confession. Search on our site is bad, and it's been bad for as long as I've been here. Today, search is a query on the catalog's tables, the same tables the product pages read, with a LIKE in it. So when you search for socks, you get sock puppets first, because they were added earlier. When you search for "blue jumper" you get nothing, because the product is called "jumper, blue".
+Sam: I searched for a kettle last week and got a kettle descaler on page one and no kettles.
+Tomás: That's the one. People who search buy three times as often as people who don't, so every bad search is money we don't make. We measured it in October: four out of ten searches end on a page with nothing the customer wanted.
+Dana: So what's the plan?
+Tomás: We build a proper search index. We'll run it on an open-source search engine; there are three good ones, and we tried two of them in a spike in November. But what we build is the index and the API around it: what goes into it, how it's ranked, what it answers. So I'd call the Search index an application component of ours. The engine underneath is system software, if anyone wants to model that one day.
+Lee: That's the question I was going to ask. Component or system software. I agree with you: what we model is ours, the index and its API. The engine is a choice we can change without changing the picture.
+Sam: And when we change it, it'll be in the runbooks, not in the model. Fine with me.
+Lee: Then the Search index is an application component, new. How does it get the products?
+Tomás: The product catalog sends every product change to the search index. A new product, a new description, a product taken off sale: each change goes over as it happens, so the index is never more than a few seconds behind the catalog.
+Marco: Sends, or does the index pull?
+Tomás: Sends. The catalog already knows when something changes; it would be silly to ask it every minute.
+Kim: Will search understand that a pullover is a jumper?
+Tomás: That's the synonyms list. We start with two hundred, from the searches that found nothing in October, and merchandising adds to it. That's inside the index; you won't see it in any picture.
+Kim: As long as my team stops getting calls from people who can't find jumpers.
+Tomás: Give me the jumper calls. I'll turn them into synonyms.
+Priya: And spelling mistakes? Half of my searches are spelling mistakes.
+Tomás: The engine handles spelling mistakes on its own, one or two letters off. That's one of the reasons we chose it.
+Sam: What does it rank by, in the end?
+Tomás: Whether the words match, first, then how well a product sells, then whether it's in stock, once we know that. We'll tune it for the first three months with the ten percent, and look at the numbers every week.
+Dana: Every week?
+Tomás: Every week. It's the cheapest way to find out what customers really type.
+Marco: Who decides what counts as better? Merchandising will say one thing and finance another.
+Tomás: Sales per search, in the end. If people who search buy more with the new index than with the old query, it's better. If they don't, we've learned something expensive.
+Priya: Finance likes that measure.
+Tomás: I thought you might.
+Lee: A Flow from the Product catalog to the Search index, new. What about prices? People sort by price.
+Tomás: The search index reads the price list too, so that it can sort and filter by price. It reads it as the pricing engine leaves it, it doesn't calculate anything itself.
+Priya: Please don't let it calculate anything. Prices are complicated enough with one engine.
+Tomás: It won't. It reads, nothing else.
+Lee: So it reads the Price list. And the web shop?
+Tomás: The web shop's search box asks the search index, instead of the catalog. That's the whole point of the exercise. The product pages still read from the catalog as they do today; only search moves.
+Lee: So the search index serves the web shop.
+Tomás: Yes.
+Sam: What happens when the index is down? Does search go back to the old query?
+Tomás: No. If the index is down, the search box shows a message and the categories still work. We don't keep two ways of searching; that's how you end up with neither working.
+Sam: Brave, but I agree.
+Aisha: Will returns be searchable? Customers ask where their return is.
+Tomás: Not through product search. That's an order thing, not a product thing. Different page, different team.
+Aisha: Fair.
+Tomás: One more piece. The merchandising team wants to know what people search for and don't find, so that they know what to stock. So the search logs go to the data warehouse every night, and the merchandising reports put them next to the orders, which the data warehouse already gets from Order events.
+Kim: The data warehouse, the reporting one again.
+Tomás: The reporting one, yes. I'll say it in full every time.
+Lee: So a Flow from the Search index to the Data warehouse, new, and the one from Order events to the Data warehouse is in the model already.
+Tomás: Correct.
+Dana: Are the search logs personal data? Kim's legal team will ask.
+Tomás: We strip the customer from them before they leave the index. The merchandising reports don't need to know who searched, only what.
+Kim: Then legal will be happy. For once.
+Dana: What else did you consider?
+Tomás: Recommendations. "Customers who bought this also bought", that kind of thing. We talked about building it on the same index, and it would be fun, but it's not this year. We want search to be good before we make it clever.
+Dana: Agreed. Not this year.
+Marco: Who builds it?
+Tomás: The search team builds it, which is three people and me. We start in January, and the first version goes to ten percent of customers in March, so that we can compare.
+Dana: Ten percent how?
+Tomás: The web shop already splits traffic for experiments. Half of what we do on the site goes through it.
+Sam: Does the index need its own servers?
+Tomás: It needs memory, mostly. We'll ask your team for a sizing in January.
+Sam: Ask early. Capacity is tight everywhere until the spring.
+Tomás: I'll ask in the first week.
+Lee: One thing for the model, before I forget. The old query on the catalog's tables: does it go away completely?
+Tomás: Completely, once the index is at a hundred percent. But that's inside the catalog; the catalog and the web shop still talk to each other for everything else, so nothing changes between them that you'd draw.
+Lee: Good. Then nothing to remove there.
+Dana: Thank you, Tomás. I'm looking forward to finding a kettle.
+Dana: We have twenty minutes left, which is more than I expected. Lee, the loose ends from the order events work.
+Lee: Thanks. A short look back first, because it's been nine months, and then two things for the model. Order events went live in March. Since then it has carried about two million events a month, and a paid order reaches the warehouse in under two seconds, nine times out of ten. Before, it was whenever the nightly batch ran.
+Sam: And the one incident.
+Lee: And the one incident, yes. In October the feed stopped for forty minutes because a disk filled up, and every consumer caught up on its own afterwards, which is exactly what we built it for. Nobody lost an order. Sam's team has an alert on that disk now.
+Sam: Two alerts. I don't trust the first one.
+Kim: My team noticed nothing, which I'd like to say is the best compliment we can give a system.
+Priya: How many systems read from the feed now?
+Lee: Seven. After today's changes, eight.
+Priya: Eight readers and one writer. That's a good ratio.
+Lee: That's the whole idea.
+Lee: I'll take it. Now the model. First, the direct calls. The web shop stopped calling Payments directly in March, when the feed went live, and it stopped calling the warehouse in April, when the last of the stock checks moved to the stock service. The model still has both flows. They should go.
+Dana: Take them out. The board saw them in the last picture and asked why we still had them.
+Lee: I'll mark them to be removed; someone removes them in la-gram when the rest of today's changes are approved. It's two lines in the picture, but it's the picture people remember.
+Priya: Will the ERP go out at the same time?
+Lee: No, the ERP goes when it's switched off, in July. Removing it now would make the picture wrong for six months.
+Priya: Good. I'd rather it be right.
+Lee: Second, the notification service. It now sends text messages as well as e-mails. Customers can choose in their preferences. That's inside the notification service, so there's nothing new to draw; I mention it because someone asked me whether the model needs a new component for it. It doesn't.
+Kim: How many customers chose text messages?
+Lee: About one in five, so far. More than we expected.
+Kim: Then my team will get questions about text messages in January. Thanks for the warning.
+Aisha: Do returns get text messages too?
+Lee: If the customer chose them, yes. It's the customer's preference, not the sender's.
+Aisha: Good. One less thing for me to decide.
+Tomás: Can I ask about the stock service? The search results will show whether something is in stock. Does the search index ask the stock service, or do we put stock into the index?
+Lee: What did your spike do?
+Tomás: The spike didn't show stock at all. That's why I'm asking.
+Sam: Please don't call the stock service for every search result. That's twenty calls per search, and the stock service is sized for the product pages.
+Tomás: Then we leave stock out of search results for the first version, and think about it again in March.
+Lee: Then nothing for the model today. If you decide in March, we add it in March.
+Dana: Anything else from the order events work?
+Lee: Only a thank you to Sam's team for the on-call nights in October.
+Sam: Noted. I'll tell them you said it in front of witnesses.
+Dana: Marco, you asked for five minutes on pricing at the end.
+Marco: I did, thanks. It's about the summer sale, and it's half a finance question and half ours. Last summer the sale prices were set by hand: someone exported the price list into a spreadsheet, changed eight thousand prices, and imported it again at midnight. At ten past midnight the site showed the old prices for half the products, because the import fell over halfway.
+Priya: I remember. I was the one who got the call at one in the morning.
+Marco: So for this summer we'd like the sale to be planned in advance, in one place, and applied by the Pricing engine on its own, at the right hour. The marketing team plans the sale in a Sale calendar: which products, which discount, from when to when. The pricing engine reads the sale calendar and changes the prices itself when a sale starts and when it ends.
+Lee: A sale calendar. Is that a system, or data?
+Marco: Data. It's a list of sales, with dates. Marketing edits it in the pricing engine's own screens; it doesn't need a system of its own.
+Lee: Then a data object, Sale calendar, new, read by the Pricing engine.
+Marco: Yes. And the pricing engine keeps writing the price list as it does today, nothing new there.
+Tomás: And the search index picks up the new prices from the price list, as we said. So search will show the sale prices within a minute.
+Marco: That's the idea. And the pricing engine serves the product catalog, as it does today, so the product pages show them too.
+Lee: That one's in the model already. Good.
+Sam: What does marketing want next? I can feel a next coming.
+Marco: You can. They asked about dynamic pricing: prices that change with demand, during the day, like the airlines. We looked at it in November, and we dropped it. Legal had questions, and the brand people had stronger ones. Nobody wants a customer to see a different price for the same kettle at lunchtime.
+Tomás: Kettles again.
+Marco: Kettles are our bestsellers, apparently.
+Priya: For the record, finance is happy with planned sales and not happy with dynamic pricing. Planned sales we can forecast.
+Dana: When does the sale calendar need to work?
+Marco: By the end of May, for the summer sale in July. Marketing wants to plan it in June. We'll test it on the spring sale in April, with fewer products.
+Sam: Does the pricing engine need more capacity for this?
+Marco: No. It changes eight thousand prices twice per sale. It does more than that every night already.
+Kim: Can my agents see the sale calendar? Customers call to ask when the sale starts, and we never know.
+Marco: They can see it in the pricing engine's screens, read-only, if you want logins for them. Ten would be enough, I'd think.
+Kim: Ten is enough. Thank you.
+Priya: And finance sees the planned discounts in advance, for the forecast?
+Marco: From the same screens, yes. That's the point of planning it in one place.
+Dana: Then fine. Kim, you had one more thing?
+Kim: A small one, and then I'll stop. When a customer calls about a parcel, my agents open the courier's website in a third screen to see where it is. The support desk will use the Order tracking service as well, so my agents see where the parcel is without leaving the ticket.
+Lee: So Order tracking serves the Support desk too.
+Kim: Yes. The courier people say it's a configuration change on their side.
+Lee: New in the model, then.
+Aisha: Can my returns parcels show up there too?
+Kim: Once they're booked through the courier gateway, they're parcels like any other, aren't they?
+Aisha: They are. Then yes, for free. I like free.
+Dana: Before the views, I'd like one quick round of risks for next year. One each, the one that keeps you up at night. Not a discussion, just so that it's written down. Priya?
+Priya: The ERP switch-off, obviously. Not the systems, the people. There are forty people who have used it every day for fifteen years, and on the first of July they'll have to work differently. We have training planned, but I've seen how training goes in June.
+Dana: Marco?
+Marco: The open invoices. If the migration finds invoices the ERP lost track of, and it will, someone has to decide what to do with each one, and that someone is finance, in May, during the year-end close of the subsidiaries.
+Priya: Thanks, Marco. Now I have two.
+Dana: Aisha?
+Aisha: That customers love the new returns so much that they return more. It happened at my old company: returns went up by a third when they got easy. Finance should know that before the budget is final.
+Priya: Now I have three.
+Dana: Sam?
+Sam: Capacity. The shop cluster was sized two years ago, and it's nearly full. Next year brings more than it can hold. We need to buy more of it in the spring, or move some of it elsewhere, and either way it has to be decided before March.
+Lee: Is that a decision for this room?
+Sam: It's a budget decision first. I'll bring numbers to the next review.
+Dana: Please do. Tomás?
+Tomás: That search gets better and nobody notices, because the product data is still bad. Half of our products have descriptions copied from the supplier, in the supplier's language. The best index in the world can't find a jumper that's described as a pullover.
+Kim: My team gets calls about that too.
+Dana: Kim?
+Kim: January. Every January, the calls double, and this January we have new screens, a new returns process coming, and text messages. I'd like nothing else to change for my team in January, please.
+Dana: Noted, and I agree. Lee?
+Lee: That the model falls behind again. We spent a year getting it right, and every one of today's topics changes it. If we don't keep it up to date as we go, we'll be back to pictures nobody believes by the summer.
+Dana: That's why we have you.
+Lee: That's why we have the review process. I'm one person.
+Dana: Mine, for completeness: that we try to do all of this at once. ERP, returns, search, accounts, the sale. That's a lot for a company our size in six months. If something has to move, it's search, not because it matters less, but because nothing else depends on it.
+Tomás: I heard that.
+Dana: You were meant to.
+Priya: Can we write that down? That search moves first, if something moves?
+Dana: It's written down; the transcript is on. But I'll say it again in January, when we see how the ERP is going.
+Sam: And capacity? If the cluster isn't bought by March, the returns service has nowhere to go in September.
+Dana: Bring the numbers to the next review, and I'll take them to the budget meeting the week after. That's the fastest I can do.
+Sam: Then I'll have them by the twentieth.
+Marco: Can I add one that isn't a risk? Marketing asked me last week whether we'd ever let other sellers list their products on our site. A marketplace. If we ever open a marketplace for other sellers, the catalog, payments and the returns service would all need to know whose product something is. I said I'd mention it here and nothing more.
+Dana: Mentioned. Nothing more. There's no marketplace in any plan for next year.
+Lee: Then the marketplace stays out of the model, too.
+Aisha: Please. I've seen what a marketplace does to returns.
+Dana: One last item that isn't on the agenda, because the courier people asked me this morning. We're adding a second courier in the spring, for the bigger parcels. Sam, does that change anything for us?
+Sam: Not for us, and not for the model. The courier gateway was built for more than one courier; that was the point of having a gateway. The second courier is a configuration in the gateway and a contract in purchasing.
+Aisha: Does the returns service need to choose between them?
+Sam: No. It asks the gateway for a label, and the gateway picks the courier by the size of the parcel. The returns service never knows which one it got, unless it reads the label.
+Aisha: Good. I'd rather not know.
+Kim: My agents will need to know, when a customer calls.
+Sam: The tracking shows the courier's name. You'll see it next to the parcel, once your screens use the tracking.
+Kim: Then fine.
+Lee: So nothing changes in the model for the second courier. The couriers themselves aren't in our model, and I don't think they should be.
+Dana: Agreed. Now, the views. For the board pack in January I'd like three pictures, each on one page. One of returns from end to end, one of finance after the ERP, and one of search. The board doesn't need to see every box we have; they need to see what changes next year.
+Lee: Three views then. Returns, Finance after the ERP, and Search.
+Dana: What would be on each?
+Lee: Returns: the web shop where it starts, the returns service and its return requests, the process it's assigned to, the order history it reads, the courier gateway, Payments for the refund, and the notification service for the e-mails. Finance after the ERP: Order events, the invoicing service and the invoices, the finance ledger, and the replenishment service with the stock data and the warehouse, so that the board sees all of the ERP's work has a new home. Search: the product catalog, the search index, the price list, the web shop and the data warehouse.
+Priya: Can the ERP be on the finance one, crossed out?
+Lee: Not crossed out, but I can put the old one next to it, as it is today, if you'd like a before and after.
+Priya: Just the after is fine. The board has seen enough of the ERP.
+Kim: Should the support desk be on the returns one? My agents will be the ones explaining returns to customers.
+Lee: The support desk doesn't take part in returns yet; your agents use the returns service's screens. If it ever does, it goes on the view then.
+Kim: Fair enough. I'll ask again next year.
+Sam: Will the shop cluster be on any of them? Since everything new runs on it.
+Lee: I'd keep the board views to what the business sees. The cluster belongs on the technology view, which the board doesn't get.
+Sam: The board never gets my views.
+Dana: The board gets a budget line for yours, which is better.
+Tomás: Can search show the ten percent rollout?
+Lee: A view shows what there is, not how much of the traffic goes through it. Put the rollout in the board text.
+Tomás: Fair.
+Dana: When can I have them?
+Lee: The proposed changes from today go up for review on Thursday. Once they're approved, the views are drawn from the model, so the second week of January at the latest.
+Dana: Good. Then the actions, so that we all leave with the same list. Lee, would you read them back?
+Lee: Marco migrates the open invoices from the ERP by the end of May. Aisha writes the decision record for returns before Christmas. Sam updates the runbooks for the returns service and the search index, by the end of January.
+Sam: End of January. Not before.
+Lee: Tomás asks Sam's team for a sizing for the search index in the first week of January. Kim's team gets the API keys for the account service on Monday. And I send round the proposed model changes from today on Thursday, for review.
+Dana: And Priya sends the list of the ERP's reports to every department in January.
+Priya: Already drafted.
+Dana: Then that's everything. Thank you all. It was a long one, but a good one. Enjoy the holidays, and please, nobody deploy anything on the twenty-fourth.
+Sam: The change freeze starts on Friday. Nobody can.
+Marco: Who has the leftover pastries?
+Kim: My team, if nobody objects. They've earned them this year.
+Marco: No objection. They're yours.
+Dana: Then I'll sleep well. See you all in January.

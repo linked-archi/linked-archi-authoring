@@ -10,12 +10,16 @@ the dry run of `la-model add`. So the views' specs, `view-<name>.yaml`, are writ
 of what they show are known: at once when they show only what the model has, else from the dry
 run's report, `--added OUTDIR/add-model-report.json`. Then `la-view add` draws each on the result
 of the one before, the first on the dry run's.
+
+What the texts say goes is the model's: the specs add nothing for it and draw it in no view, and
+the report lists it, for the person to remove in la-gram once the model is written.
 """
 import json
 import os
 
 from . import COMMAND, __version__
 from .findings import Finding
+from .rdf import local
 from .register import _problems, as_json_list, decided, slug
 from .register_check import check, report
 
@@ -84,7 +88,7 @@ def model_spec(model, reg, checked):
         short = c(iri)
         return short if ":" in short else f"<{iri}>"
     for e in reg.entries:
-        if e.get("kind") != "element" or decided(e) != "new":
+        if e.get("kind") != "element" or decided(e) != "new" or e.get("removed"):
             continue
         item = {"key": e["id"], "name": e["name"], "type": type_ref(checked.types[e["id"]])}
         if e.get("definition"):
@@ -96,7 +100,7 @@ def model_spec(model, reg, checked):
             item["duplicate"] = True  # decided new, though the model has one of its type and name
         elements.append(item)
     for e in reg.entries:
-        if e.get("kind") != "relationship" or decided(e) not in ("new", "unresolved"):
+        if e.get("kind") != "relationship" or decided(e) not in ("new", "unresolved") or e.get("removed"):
             continue
         ends = []
         for side in ("from", "to"):
@@ -124,7 +128,11 @@ def view_spec(reg, checked, view, iris):
     """A view's spec, its boxes and lines by IRI; (spec, what it waits for): None and the ids whose IRIs are
     not known yet, when some are not."""
     entries = {e.get("id"): e for e in reg.entries}
-    shown = [entries[x] for x in view["entries"] if decided(entries[x]) != "left-out"]
+
+    def drawn(e):  # neither left out nor removed: a line, only between boxes drawn
+        return decided(e) != "left-out" and not e.get("removed") and (
+            e["kind"] != "relationship" or all(drawn(entries[x]) for x in (e["from"], e["to"])))
+    shown = [entries[x] for x in view["entries"] if drawn(entries[x])]
     elements = [e["id"] for e in shown if e["kind"] == "element"]
     for e in shown:  # a line is drawn between boxes: the ends of a relationship shown are shown too
         if e["kind"] == "relationship":
@@ -164,11 +172,23 @@ def _added(path, spec_path):
     return iris, data.get("checked_file") or data.get("written_to")
 
 
+def removals(model, reg, checked):
+    """What the texts say goes, bound to the model's: [{entry, kind, iri, name}]."""
+    entries = {e.get("id"): e for e in reg.entries}
+    out = []
+    for e in reg.entries:
+        if e.get("removed") and decided(e) == "existing" and e["id"] in checked.iris:
+            name = (e.get("name") if e["kind"] == "element" else
+                    f"{local(checked.types[e['id']])} {entries[e['from']].get('name')} → {entries[e['to']].get('name')}")
+            out.append({"entry": e["id"], "kind": e["kind"], "iri": checked.iris[e["id"]], "name": name})
+    return out
+
+
 def run(model, reg, added=None, as_json=False):
     """`register spec`: writes the specs beside the register; returns the exit code."""
     checked = check(model, reg)
     result = {"command": f"{COMMAND} register spec", "version": __version__, "register": reg.path,
-              "model_spec": None, "views": [], "next": [], "problems": as_json_list(checked.problems),
+              "model_spec": None, "views": [], "removals": [], "next": [], "problems": as_json_list(checked.problems),
               "open": as_json_list(checked.open), "exit": 1}
     if not checked.ready:
         if as_json:
@@ -232,6 +252,11 @@ def run(model, reg, added=None, as_json=False):
             result["next"].append(f"to write the model: the last la-view add again, with --out {rel(model.path)}")
         elif spec is not None and not reg.views:
             result["next"].append("to write the model: la-model add again, with --write")
+        result["removals"] = removals(model, reg, checked)
+        if result["removals"]:
+            result["next"].append("then, in la-gram, remove what the texts say goes, when they say it goes (the "
+                                  "review sheet's section 5 quotes them): " + ", ".join(
+                f"{x['name']} ({model.compact(x['iri'])})" for x in result["removals"]))
     code = 1 if problems else 0
     result.update(exit=code, problems=as_json_list(problems))
     if as_json:

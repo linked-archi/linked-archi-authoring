@@ -157,6 +157,16 @@ class RegisterWork(Work):
     def problem_list(self, report):
         return [p["message"] for p in report["problems"]]
 
+    def sheet(self):
+        with open(os.path.join(self.run_dir, "review.md"), encoding="utf-8") as f:
+            return f.read()
+
+    def run_add(self, spec, outdir_name, **kwargs):
+        from linked_archi_model.add import add_content
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = add_content(self.model, spec, os.path.join(self.run_dir, outdir_name), fix=False, **kwargs)
+        return code, out.getvalue()
+
 
 class LayoutAndCutting(unittest.TestCase):
     def test_writes_json_as_a_person_reads_it(self):
@@ -298,6 +308,56 @@ class StartAndLocate(RegisterWork):
         self.assertEqual(self.entry("s1-2.e1")["evidence"][0]["segment"], "s1-2")
         self.assertEqual(self.data()["sources"][0]["coverage"], [{"lines": [1, 1], "status": "no-record"}])
 
+    def test_imports_the_views_the_agents_propose_with_their_quotes(self):
+        self.start(entries=[], coverage=[], views=[], locate=False)
+
+        def evidence(text):
+            return [{"source": "s1", "quote": text, "origin": "source-explicit"}]
+        files = {"s1-1": ({"id": "s1-1.e1", "kind": "element", "name": "Web shop", "type": "ApplicationComponent",
+                           "evidence": evidence("how orders leave the web shop")},
+                          {"name": "Order events", "entries": ["s1-1.e1"],
+                           "evidence": evidence("Today is about how orders leave the web shop.")}),
+                 "s1-2": ({"id": "s1-2.e1", "kind": "element", "name": "Order events", "type": "ApplicationComponent",
+                           "evidence": evidence("on the order events feed")},
+                          {"name": "order events", "entries": ["s1-2.e1"],
+                           "evidence": evidence("So Order events is a new component?")})}
+        paths = []
+        for seg, (entry, view) in files.items():
+            paths.append(os.path.join(self.dir, f"{seg}.json"))
+            with open(paths[-1], "w", encoding="utf-8") as f:
+                json.dump({"segment": seg, "entries": [entry], "views": [view]}, f)
+        code, report = self.json_of("register", "import", self.path, *paths)
+        self.assertEqual((code, report["views"]), (0, 2), report)
+        views = self.data()["views"]  # named as one file would be: one view
+        self.assertEqual([(v["name"], v["entries"]) for v in views], [("Order events", ["s1-1.e1", "s1-2.e1"])])
+        self.assertEqual([ev["segment"] for ev in views[0]["evidence"]], ["s1-1", "s1-2"])
+        code, report = self.json_of("register", "check", self.model, self.path)
+        self.assertIn("view 1 (Order events): quote 1 is not located: register locate",
+                      [o["message"] for o in report["open"]])
+        code, report = self.json_of("register", "locate", self.path)
+        self.assertEqual(code, 0, report)
+        self.assertEqual(self.data()["views"][0]["evidence"][1]["selector"], {"kind": "lines", "start": 7, "end": 7})
+        code, report = self.json_of("register", "check", self.model, self.path)
+        self.assertIn(7, {n for a, b in report["coverage"][0]["used"] for n in range(a, b + 1)})  # the view's quote
+        data = self.data()  # and one the coordinator proposes, which no quote asks for
+        data["views"].append({"name": "The web shop", "entries": ["s1-1.e1"]})
+        self.save(data)
+        self.register("review")
+        self.assertIn("- **Order events**: Web shop, Order events\n  > Today is about how orders leave the web shop. "
+                      "— order-review.txt, line 3\n  > So Order events is a new component? — order-review.txt, line 7\n"
+                      "- **The web shop**: Web shop; proposed, no quote asks for it\n", self.sheet())
+        data = self.data()
+        data["views"].pop()
+        self.save(data)
+        # A view's quote not in the text goes back to the agent that read its segment, as an entry's.
+        data = self.data()
+        data["views"][0]["evidence"].append({"source": "s1", "quote": "a picture of the feed", "origin": "source-explicit",
+                                             "segment": "s1-2"})
+        self.save(data)
+        code, report = self.json_of("register", "locate", self.path)
+        self.assertEqual(code, 1, report)
+        self.assertEqual([(b["view"], b["quote"], b["segment"]) for b in report["back"]], [("Order events", 3, "s1-2")])
+
     def test_a_source_that_changed_is_a_problem(self):
         self.start()
         with open(self.text, "a", encoding="utf-8") as f:
@@ -386,6 +446,26 @@ class Check(RegisterWork):
         self.assertIn("r4 and r5 are one Composition from e5 to e6: make them one (la-model register bind MODEL "
                       "REGISTER r4 --same r5)", self.problem_list(report))
 
+    def test_a_relationship_the_text_only_implies_is_added_only_when_the_person_says(self):
+        entries = copy.deepcopy(ENTRIES)
+        next(e for e in entries if e["id"] == "r2")["evidence"] = [q("Payments and the warehouse read from it",
+                                                                     "inference")]
+        self.start(entries=entries)
+        self.decide_all()
+        code, report = self.json_of("register", "check", self.model, self.path)
+        self.assertFalse(report["ready"])
+        self.assertIn("r2 (e2 → e3): inferred, no quote states it: add it (la-model register bind MODEL REGISTER r2 "
+                      "--new) or leave it out (--left-out WHY)", [o["message"] for o in report["open"]])
+        self.assertEqual(report["counts"]["relationships"], {"existing": 1, "new": 2, "unresolved": 1})
+        self.register("review")
+        decided = self.sheet().split("## 4. Decided, and the relationships to add")[1].split("## 5.")[0]
+        self.assertIn("- r2 Flow: Order events → Payments: inferred, no quote states it: to add only if you say so "
+                      "(`--new`), else `--left-out WHY`\n  > Payments and the warehouse read from it — ", decided)
+        code, out = self.register("bind", "r2", "--new")
+        self.assertEqual(code, 0, out)
+        code, report = self.json_of("register", "check", self.model, self.path)
+        self.assertTrue(report["ready"], report)
+
     def test_a_type_considered_must_be_one_the_model_could_have(self):
         entries = copy.deepcopy(ENTRIES)
         entries[1]["types_considered"] = ["ApplicationService"]  # ArchiMate 3.2's: the model conforms to 4.0
@@ -450,10 +530,11 @@ class ReviewAndBind(RegisterWork):
         added = rest.split("## 4. Decided, and the relationships to add")[1].split("## 5.")[0]
         self.assertIn("- r1 Flow: Web shop → Order events: to add", added)
         self.assertNotIn("r3", added)  # the model's, in the first list: not to add
-        self.assertIn("## 5. The views proposed\n\nKeep, change or drop", rest)
+        self.assertIn("## 5. To remove in la-gram\n\nNone.\n", rest)
+        self.assertIn("## 6. The views proposed\n\nKeep, change or drop", rest)
         self.assertIn("- **Order events**: Web shop, Order events, Payments; 2 relationships", rest)
-        self.assertIn("## 6. The sources' lines", rest)
-        self.assertIn("## 7. What else is open, and problems\n\nNone.\n", rest)  # asked every time, as the others
+        self.assertIn("## 7. The sources' lines", rest)
+        self.assertIn("## 8. What else is open, and problems\n\nNone.\n", rest)  # asked every time, as the others
         self.assertEqual(self.entry("e4")["binding"], {"state": "unresolved", "candidates": [WAREHOUSE]})
         self.assertEqual(self.entry("e6")["binding"], {"state": "unresolved", "candidates": []})
         with open(os.path.join(self.run_dir, "resolve.json"), encoding="utf-8") as f:
@@ -521,6 +602,19 @@ class ReviewAndBind(RegisterWork):
         code, out = self.register("bind", "e1", "--same", "r1")
         self.assertEqual(code, 1)
         self.assertIn("they are not one thing", out)
+
+    def test_makes_two_names_one_with_their_articles_and_two_reasons_one(self):
+        entries = copy.deepcopy(ENTRIES)
+        entries[3]["name"], entries[3]["names"] = "the warehouse", ["Warehouse system"]  # e4
+        entries.append({"id": "x4", "kind": "left-out", "name": "Dana", "reason": "she runs the meeting",
+                        "evidence": [q("Thanks for joining.")]})
+        self.start(entries=entries)
+        code, out = self.register("bind", "e5", "--same", "e4")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.entry("e5")["names"], ["Warehouse system"])  # "the warehouse" is Warehouse
+        code, out = self.register("bind", "x1", "--same", "x4")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.entry("x1")["reason"], "a person; she runs the meeting")
 
     def test_two_entries_marked_as_possibly_one_can_be_two(self):
         self.start()
@@ -593,12 +687,6 @@ class Specs(RegisterWork):
         self.assertEqual(code, 1)
         self.assertIn("is not what the register gives now", report["problems"][0]["message"])
 
-    def run_add(self, spec, outdir_name, **kwargs):
-        from linked_archi_model.add import add_content
-        with contextlib.redirect_stdout(io.StringIO()) as out:
-            code = add_content(self.model, spec, os.path.join(self.run_dir, outdir_name), fix=False, **kwargs)
-        return code, out.getvalue()
-
     def test_a_register_that_adds_nothing_has_its_views_drawn_at_once(self):
         entries = [e for e in copy.deepcopy(ENTRIES) if e["id"] in ("e1", "e3", "r3", "x1")]
         self.start(entries=entries, coverage=[{"lines": [1, 16], "status": "no-record"}],
@@ -609,6 +697,141 @@ class Specs(RegisterWork):
         self.assertEqual(code, 0, report)
         self.assertIsNone(report["model_spec"])
         self.assertTrue(report["next"][0].startswith(f"la-view add {os.path.relpath(self.model)} "))
+
+
+class Removals(RegisterWork):
+    """What the text says goes is the model's, marked removed: the register lists it, for the person to remove
+    in la-gram, and adds nothing for it."""
+
+    def start_removing(self, views=VIEWS, **more):
+        """The meeting with the web shop's direct call to Payments going (r3), and more changes: {id: {key: value}}."""
+        entries = copy.deepcopy(ENTRIES)
+        call = next(e for e in entries if e["id"] == "r3")
+        call["removed"] = True
+        call["evidence"].append(q("We want one feed instead."))
+        for eid, keys in more.items():
+            next(e for e in entries if e["id"] == eid).update(keys)
+        self.start(entries=entries, views=views)
+
+    def opened(self):
+        _, report = self.json_of("register", "check", self.model, self.path)
+        return [o["message"] for o in report["open"]]
+
+    def test_the_models_relationship_the_text_removes_is_listed_to_remove_in_la_gram(self):
+        self.start_removing(views=[{"name": "Order events", "entries": ["e1", "e2", "e3", "r1", "r2", "r3"]}])
+        code, report = self.json_of("register", "review", self.model, self.path)
+        self.assertEqual(report["exact_relationships"], {"r3": FLOW_SHOP_PAYMENTS})
+        self.assertIn("| r3 | Flow: Web shop → Payments | `mr:40227ba8-6db6-5aa7-ad45-7d5e42304681`; the text removes it |",
+                      self.sheet())
+        self.decide_all()  # --exact binds r3 to the model's Flow
+        code, report = self.json_of("register", "check", self.model, self.path)
+        self.assertEqual((code, report["ready"]), (0, True), report)
+        self.assertEqual(report["counts"]["to_remove"], 1)
+        self.assertIn("view 1 (Order events): r3 is removed: the view will not show it",
+                      [w["message"] for w in report["warnings"]])
+        self.register("review")
+        sheet = self.sheet()
+        decided = sheet.split("## 4. Decided, and the relationships to add")[1].split("## 5.")[0]
+        self.assertNotIn("r3", decided)
+        removals = sheet.split("## 5. To remove in la-gram")[1].split("## 6.")[0]
+        self.assertIn("- r3 Flow: Web shop → Payments: the model's `mr:40227ba8-6db6-5aa7-ad45-7d5e42304681` (by rule)",
+                      removals)
+        # Its quotes under it: they say when it goes, at once or once what replaces it is live.
+        self.assertIn("  > We want one feed instead. — ", removals)
+        self.assertIn("## 6. The views proposed", sheet)
+        self.assertIn("## 8. What else is open, and problems", sheet)
+
+        code, report = self.json_of("register", "spec", self.model, self.path)
+        self.assertEqual(code, 0, report)
+        self.assertEqual(report["removals"], [{"entry": "r3", "kind": "relationship", "iri": FLOW_SHOP_PAYMENTS,
+                                               "name": "Flow Web shop → Payments"}])
+        self.assertEqual(report["next"][-1], "then, in la-gram, remove what the texts say goes, when they say it "
+                                             "goes (the review sheet's section 5 quotes them): Flow Web shop → "
+                                             "Payments (mr:40227ba8-6db6-5aa7-ad45-7d5e42304681)")
+        spec_path = os.path.join(self.run_dir, "model-spec.yaml")
+        code, out = self.run_add(spec_path, as_json=True, outdir_name="model")
+        self.assertEqual(code, 0, out)
+        code, report = self.json_of("register", "spec", self.model, self.path, "--added",
+                                    os.path.join(self.run_dir, "model", "add-model-report.json"))
+        self.assertEqual(code, 0, report)
+        import yaml
+        with open(os.path.join(self.run_dir, "view-order-events.yaml"), encoding="utf-8") as f:
+            view = yaml.safe_load(f)
+        self.assertEqual([(x["from"], x["to"]) for x in view["links"]], [("e1", "e2"), ("e2", "e3")])  # not r3
+
+    def test_what_the_text_removes_is_not_new(self):
+        self.start_removing(e6={"removed": True})
+        code, out = self.register("bind", "r3", "--new")
+        self.assertEqual(code, 1)
+        self.assertIn("r3 is marked removed: the text says it goes, so it is the model's (--existing) or left out "
+                      "(--left-out WHY), not new", out)
+        self.change("r3", binding={"state": "new", "by": "person"})
+        code, report = self.json_of("register", "check", self.model, self.path)
+        self.assertEqual(code, 1)
+        self.assertIn("r3 (e1 → e3): new, and marked removed: what the text says goes is the model's or left out; "
+                      "take \"removed\" out of the entry if the text does not remove it", self.problem_list(report))
+        self.register("review")
+        to_decide = self.sheet().split("### e6: Stock service (Application Component)")[1].split("##")[0]
+        self.assertIn("Marked removed: the text says it goes.", to_decide)
+        self.assertNotIn("--new", to_decide)
+        code, out = self.register("bind", "e6", "--new")
+        self.assertEqual(code, 1)
+        code, out = self.register("bind", "e6", "--left-out", "not in the model: nothing to remove")
+        self.assertEqual(code, 0, out)
+
+    def test_a_removal_of_a_close_name_only_says_that_binding_it_removes_that_element(self):
+        # "We haven't had a separate payment gateway since the migration": gone before; the model has Payments.
+        self.start_removing(e6={"name": "Payment gateway", "removed": True})
+        self.register("review")
+        to_decide = self.sheet().split("### e6: Payment gateway (Application Component)")[1].split("##")[0]
+        self.assertIn("1. Payments (Application Component)", to_decide)
+        self.assertIn("None of them is named so: the one bound is the one removed from the model. Bind one only if the "
+                      "text means it by another name; what the model does not have, or no longer has, is left out.",
+                      to_decide)
+        # Bound all the same, the list to remove names what goes as the model names it.
+        code, out = self.register("bind", "e6", "--existing", "1")
+        self.assertEqual(code, 0, out)
+        self.register("review")
+        removals = self.sheet().split("## 5. To remove in la-gram")[1].split("## 6.")[0]
+        self.assertIn("- e6 “Payment gateway” (Application Component): the model's “Payments”, "
+                      "`me:210984df-0ba5-5ed8-bb3e-b0b1f2aa2ddf` (by person)", removals)
+
+    def test_a_removal_is_the_models_relationship_or_left_out(self):
+        self.start_removing(r3={"type": "Serving"})  # the model's is a Flow
+        code, out = self.register("bind", "--exact")
+        self.assertEqual(code, 0, out)
+        self.assertIn("r3 (e1 → e3): marked removed, and the model has no Serving from 'Web shop' to 'Payments': "
+                      "nothing to remove; leave it out (la-model register bind MODEL REGISTER r3 --left-out WHY); it "
+                      "has a Flow between them, mr:40227ba8-6db6-5aa7-ad45-7d5e42304681: bind the entry to it "
+                      "(la-model register bind MODEL REGISTER r3 --existing mr:40227ba8-6db6-5aa7-ad45-7d5e42304681)",
+                      self.opened())
+        code, out = self.register("bind", "r3", "--existing", "mr:40227ba8-6db6-5aa7-ad45-7d5e42304681")
+        self.assertEqual(code, 0, out)
+        self.assertIn("its type is now the relationship's, Flow", out)
+        self.assertEqual(self.entry("r3")["type"], "am4:Flow")
+        self.assertFalse(any(o.startswith("r3 ") for o in self.opened()))
+        # Between an element of the model and a new one, the model has nothing to remove.
+        self.change("r1", removed=True)
+        self.register("bind", "e2", "--new")
+        self.assertIn("r1 (e1 → e2): marked removed, and its end e2 is new: the model has no such Flow to remove; "
+                      "leave it out (la-model register bind MODEL REGISTER r1 --left-out WHY)", self.opened())
+
+    def test_a_relationship_to_what_goes_is_not_added(self):
+        self.start_removing(e3={"removed": True})  # Payments goes, and r2 would be a new Flow to it
+        self.decide_all()
+        self.assertIn("r2 (e2 → e3): its end e3 is removed, and this Flow would be added: leave it out (la-model "
+                      "register bind MODEL REGISTER r2 --left-out WHY)", self.opened())
+        code, report = self.json_of("register", "check", self.model, self.path)
+        self.assertEqual(report["counts"]["relationships"], {"existing": 1, "new": 2, "unresolved": 1})
+
+    def test_two_entries_one_of_them_removed_are_one_removed(self):
+        self.start_removing(e4={"removed": True})
+        code, out = self.register("bind", "e5", "--same", "e4")
+        self.assertEqual(code, 0, out)
+        self.assertIs(self.entry("e5")["removed"], True)
+        # Said, for the one kept was not: the mark may have been the other name's only.
+        self.assertIn('e5 is now marked removed, as e4 was: take "removed" out of e5 if the text does not remove it',
+                      out)
 
 
 class SpecKeys(Work):

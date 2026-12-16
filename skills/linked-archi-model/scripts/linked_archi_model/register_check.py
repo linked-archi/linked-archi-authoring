@@ -2,10 +2,14 @@
 
 Before a spec exists, what `la-model add` would refuse is found on the register: a type of no
 metamodel the model conforms to, a binding to an element the model does not have or of another
-type, two entries of one type and name, a quote that is not where its selector says. What is
-still to decide is listed apart, as open: an entry not bound, entries possibly the same, a quote
-not located, lines no one accounted for, a relationship the model has already. `register spec`
-writes nothing while either list has an item.
+type, two entries of one type and name, a quote that is not where its selector says, something
+the text removes said to be new. What is still to decide is listed apart, as open: an entry not
+bound, entries possibly the same, a quote not located, lines no one accounted for, a relationship
+the model has already, a removal the model has nothing for. `register spec` writes nothing while
+either list has an item.
+
+What the text says goes (`removed`) is the model's, for a person to remove in la-gram, or left
+out: it is never new, and a relationship to it is not added.
 """
 import json
 import os
@@ -18,7 +22,10 @@ from .forms import Forms, model_relationship_types, resolve_type
 from .names import Contents, key
 from .rdf import ModelError, local
 from .register import (BIND, KINDS, _evidence_problem, _problems, as_json_list, at_selector, coverage,
-                       coverage_lines, decided, show_ranges, validate, where)
+                       coverage_lines, decided, inferred, show_ranges, validate, view_where, where)
+
+GOES_NOT_NEW = ('new, and marked removed: what the text says goes is the model\'s or left out; take "removed" out '
+                'of the entry if the text does not remove it')
 
 
 class Checked:
@@ -66,6 +73,8 @@ def check(model, reg, table=None, forms=None, contents=None):
         if e["kind"] != "element" or decided(e) == "left-out":
             continue
         state, binding = decided(e), e.get("binding") or {}
+        if e.get("removed") and state == "new":
+            problem(e, GOES_NOT_NEW)
         type_iri, why, warning = resolve(model, table, contents, e["type"])
         if why:
             problem(e, f"type: {why}")
@@ -102,6 +111,8 @@ def check(model, reg, table=None, forms=None, contents=None):
                 out.duplicates.add(eid)
                 out.warnings.append(at(where(e), f"new, and the model has {_a(table.label(type_iri))} of that name, "
                                                   f"{c(same[0]['iri'])}: there will be two"))
+        elif e.get("removed"):
+            to_decide(at(where(e), "not decided: the model's element, to remove in la-gram, or left out"))
         else:
             to_decide(at(where(e), "not decided: an element of the model, new, or left out"))
 
@@ -135,6 +146,8 @@ def check(model, reg, table=None, forms=None, contents=None):
         if e["kind"] != "relationship" or decided(e) == "left-out":
             continue
         state, binding = decided(e), e.get("binding") or {}
+        if e.get("removed") and state == "new":
+            problem(e, GOES_NOT_NEW)
         try:
             rtype, why = resolve_type(model, forms, e["type"])
         except ModelError as ex:
@@ -161,13 +174,44 @@ def check(model, reg, table=None, forms=None, contents=None):
                        f"or bind {out_ends[0]} again")
             continue
         iris = [out.iris.get(d["id"]) if decided(d) == "existing" else None for d in ends]
+        new_end = next((d["id"] for d in ends if decided(d) == "new"), None)
+        gone = next((d["id"] for d in ends if d.get("removed")), None)  # an end the text removes
+        added = f"its end {gone} is removed, and this {local(rtype)} would be added: leave it out ({BIND} {eid} --left-out WHY)"
+        # What the text only implies is added when the person says so, never by default.
+        implied = (f"inferred, no quote states it: add it ({BIND} {eid} --new) or leave it out (--left-out WHY)"
+                   if state == "unresolved" and not e.get("removed") and inferred(e) else None)
         if None in iris:
             if state == "existing":
                 problem(e, "bound to a relationship of the model, and its ends are not both elements of the model")
+            elif new_end and all(decided(d) in ("existing", "new") for d in ends):
+                if e.get("removed") and state != "new":
+                    to_open(e, f"marked removed, and its end {new_end} is new: the model has no such {local(rtype)} "
+                               f"to remove; leave it out ({BIND} {eid} --left-out WHY)")
+                elif gone and not e.get("removed"):
+                    to_open(e, added)
+                elif implied:
+                    to_decide(at(where(e), implied))
             continue
         same = [r["iri"] for r in contents.relationships
                 if r["type"] == rtype and (r["source"], r["target"]) == tuple(iris)]
         out.in_model[eid] = same
+        if e.get("removed") and state == "unresolved":  # the model's, to accept, or nothing to remove
+            if same:
+                to_decide(at(where(e), f"the text removes the model's {local(rtype)} {c(same[0])}: accept it ({BIND} "
+                                       f"{eid} --existing {c(same[0])}, or --exact for every such match), to remove it "
+                                       f"in la-gram; or leave it out (--left-out WHY)"))
+            else:
+                other = next((r for r in contents.relationships if (r["source"], r["target"]) == tuple(iris)
+                              and r["type"]), None)
+                hint = (f"; it has {_a(local(other['type']))} between them, {c(other['iri'])}: bind the entry to it "
+                        f"({BIND} {eid} --existing {c(other['iri'])})" if other else "")
+                to_open(e, f"marked removed, and the model has no {local(rtype)} from {contents.label(iris[0])!r} to "
+                           f"{contents.label(iris[1])!r}: nothing to remove; leave it out ({BIND} {eid} --left-out "
+                           f"WHY){hint}")
+            continue
+        if gone and not e.get("removed") and state != "existing" and (state == "new" or not same):
+            to_open(e, added)
+            continue
         if state == "existing":
             try:
                 iri = model.expand(binding["iri"])
@@ -187,11 +231,14 @@ def check(model, reg, table=None, forms=None, contents=None):
             to_decide(at(where(e), f"the model has this {local(rtype)} already, {c(same[0])}: accept it ({BIND} "
                                    f"{eid} --existing {c(same[0])}, or --exact for every such match), or say it is "
                                    "another (--new)"))
+        elif implied:
+            to_decide(at(where(e), implied))
 
-    # -- quotes, where their selectors say
+    # -- quotes, of the entries and the views, where their selectors say
     source_ids = {s.get("id") for s in reg.sources}
     quotes = located = 0
-    for eid, e in entries.items():
+    holders = [(where(e), e) for e in entries.values()] + [(view_where(v, n), v) for n, v in enumerate(reg.views, 1)]
+    for place, e in holders:
         for i, ev in enumerate(e.get("evidence") or [] if isinstance(e.get("evidence"), list) else [], 1):
             if not isinstance(ev, dict) or _evidence_problem(ev, source_ids):
                 continue
@@ -201,11 +248,11 @@ def check(model, reg, table=None, forms=None, contents=None):
             if doc is None:
                 continue
             if "selector" not in ev:
-                out.open.append(at(where(e), f"quote {i} is not located: register locate"))
+                out.open.append(at(place, f"quote {i} is not located: register locate"))
                 continue
             why = at_selector(doc, ev)
             if why:
-                out.problems.append(at(where(e), f"quote {i}: {why}; register locate places a quote given by lines"))
+                out.problems.append(at(place, f"quote {i}: {why}; register locate places a quote given by lines"))
             else:
                 located += 1
 
@@ -223,6 +270,8 @@ def check(model, reg, table=None, forms=None, contents=None):
             e = ok.get(ref)
             if e is not None and decided(e) == "left-out":
                 out.warnings.append(at(f"view {n} ({v.get('name')})", f"{ref} is left out: the view will not show it"))
+            elif e is not None and e.get("removed"):
+                out.warnings.append(at(f"view {n} ({v.get('name')})", f"{ref} is removed: the view will not show it"))
 
     def states(kind):
         counted = {}
@@ -230,17 +279,21 @@ def check(model, reg, table=None, forms=None, contents=None):
             if e["kind"] == kind:
                 state = decided(e)
                 if kind == "relationship" and state == "unresolved":
-                    # Not answered: new once its ends are decided, unless the model has it; till then, not known.
+                    # Not answered: new once its ends are decided, unless the model has it, it or an end goes, or
+                    # the text only implies it; till then, not known.
                     ends = [ok.get(e.get("from")), ok.get(e.get("to"))]
                     state = ("existing in the model" if out.in_model.get(e["id"]) else
-                             "new" if all(d is not None and decided(d) in ("existing", "new") for d in ends) else
-                             "with ends to decide")
+                             "with ends to decide" if not all(d is not None and decided(d) in ("existing", "new")
+                                                              for d in ends) else
+                             "unresolved" if e.get("removed") or any(d.get("removed") for d in ends) or inferred(e)
+                             else "new")
                 counted[state] = counted.get(state, 0) + 1
         return counted
 
     out.counts = {"elements": states("element"), "relationships": states("relationship"),
-                  "left_out": sum(1 for e in ok.values() if e["kind"] == "left-out"), "quotes": quotes,
-                  "located": located, "views": len(reg.views)}
+                  "left_out": sum(1 for e in ok.values() if e["kind"] == "left-out"),
+                  "to_remove": sum(1 for e in ok.values() if e.get("removed") and decided(e) == "existing"),
+                  "quotes": quotes, "located": located, "views": len(reg.views)}
     return out
 
 
@@ -252,8 +305,9 @@ def summary(checked):
         total = sum(counted.values())
         inner = ", ".join(f"{n} {s.replace('unresolved', 'to decide')}" for s, n in sorted(counted.items()))
         return f"{total} {name}{'s' if total != 1 else ''}" + (f" ({inner})" if inner else "")
-    return (f"{part('element', k['elements'])}, {part('relationship', k['relationships'])}, {k['left_out']} left out; "
-            f"{k['quotes']} quotes, {k['located']} located; {k['views']} view{'s' if k['views'] != 1 else ''}")
+    gone = f", {k['to_remove']} to remove in la-gram" if k.get("to_remove") else ""
+    return (f"{part('element', k['elements'])}, {part('relationship', k['relationships'])}, {k['left_out']} left "
+            f"out{gone}; {k['quotes']} quotes, {k['located']} located; {k['views']} view{'s' if k['views'] != 1 else ''}")
 
 
 def run(model, reg, as_json=False):

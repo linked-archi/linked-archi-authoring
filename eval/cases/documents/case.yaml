@@ -39,9 +39,11 @@ expected:
     - {type: ReadAccess, from: Stock service, to: Stock, quotes: [{source: s2, quote: "It alone reads the stock figures"}]}
     - {type: Serving, from: Stock service, to: Web shop,
        quotes: [{source: s2, quote: "it answers the stock questions of the web shop"}]}
-  left_out:
-    - {name: the direct calls from the web shop, reason: "a removal, for a person to make in la-gram",
+    - {type: Flow, from: Web shop, to: Payments, binding: existing, removed: true,
        quotes: [{source: s1, quote: "The direct calls from the web shop to Payments and to the Warehouse are removed"}]}
+    - {type: Flow, from: Web shop, to: Warehouse, binding: existing, removed: true,
+       quotes: [{source: s1, quote: "The direct calls from the web shop to Payments and to the Warehouse are removed"}]}
+  left_out:
     - {name: the stock service following the order events, reason: "considered, not now",
        quotes: [{source: s2, quote: "We considered letting the stock service follow the order events"}]}
     - {name: platform team, reason: a team, quotes: [{source: s3, quote: "The platform team owns it"}]}
