@@ -64,6 +64,10 @@ model. Only then are the specs written, for `la-model add` and `la-view add` to 
 [SKILL.md](skills/linked-archi-model/SKILL.md) says how an agent uses it, and
 [pipeline.md](skills/linked-archi-model/references/pipeline.md) how a long text is read.
 
+The metamodel a model conforms to can be designed with an agent too:
+[linked-archi-metamodelling](https://github.com/linked-archi/linked-archi-metamodelling) drafts it
+as a Metamodel Studio project, for a person to fine-tune in the studio.
+
 ## Install
 
 With [APM](https://microsoft.github.io/apm/), from the project that will use the skills:
