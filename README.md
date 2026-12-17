@@ -69,7 +69,7 @@ model. Only then are the specs written, for `la-model add` and `la-view add` to 
 With [APM](https://microsoft.github.io/apm/), from the project that will use the skills:
 
 ```bash
-apm install linked-archi/linked-archi-authoring#v0.4.1
+apm install linked-archi/linked-archi-authoring#v0.4.2
 apm install /absolute/path/to/linked-archi-authoring   # a local clone
 ```
 

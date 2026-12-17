@@ -9,6 +9,8 @@ publishes that text on GitHub when the version is tagged.
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-17
+
 ### Added
 
 - `la-model register check MODEL REGISTER --candidates FILE …` checks an agent's own candidates
@@ -257,7 +259,8 @@ The first release.
   class of the metamodels la-gram bundles, and the license of each namespace they come from,
   with the tool that builds it.
 
-[Unreleased]: https://github.com/linked-archi/linked-archi-authoring/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/linked-archi/linked-archi-authoring/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/linked-archi/linked-archi-authoring/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/linked-archi/linked-archi-authoring/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/linked-archi/linked-archi-authoring/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/linked-archi/linked-archi-authoring/compare/v0.2.0...v0.3.0
