@@ -22,7 +22,27 @@ from .forms import Forms, model_relationship_types, resolve_type
 from .names import Contents, key
 from .rdf import ModelError, local
 from .register import (BIND, KINDS, _evidence_problem, _problems, as_json_list, at_selector, coverage,
-                       coverage_lines, decided, inferred, show_ranges, validate, view_where, where)
+                       coverage_lines, decided, inferred, read_candidates, segments_of, show_ranges, validate,
+                       view_where, where, with_candidates)
+from .register import place as place_quotes  # check() has a `place` of its own: where an entry is
+
+def relationship_type(model, table, forms, ref, spaces=None, used=None):
+    """The relationship class a type means, (IRI, None), or (None, why): a type of a metamodel the model conforms
+    to, or one the model uses. `spaces` and `used`, the model's metamodels' namespaces and the types it uses, are
+    worked out when not given."""
+    try:
+        rtype, why = resolve_type(model, forms, ref)
+    except ModelError as ex:
+        return None, str(ex)
+    if why:
+        return None, why
+    spaces = table.spaces(model) if spaces is None else spaces
+    used = set(model_relationship_types(model)) if used is None else used
+    if namespace(rtype) in table.known and namespace(rtype) not in spaces and rtype not in used:
+        return None, (f"{model.compact(rtype)} is a relationship type of {', '.join(table.metamodels_of(rtype))}, which "
+                      f"the model does not conform to (it conforms to {table.conforms_to(model)})")
+    return rtype, None
+
 
 GOES_NOT_NEW = ('new, and marked removed: what the text says goes is the model\'s or left out; take "removed" out '
                 'of the entry if the text does not remove it')
@@ -148,13 +168,12 @@ def check(model, reg, table=None, forms=None, contents=None):
         state, binding = decided(e), e.get("binding") or {}
         if e.get("removed") and state == "new":
             problem(e, GOES_NOT_NEW)
-        try:
-            rtype, why = resolve_type(model, forms, e["type"])
-        except ModelError as ex:
-            rtype, why = None, str(ex)
-        if not why and namespace(rtype) in table.known and namespace(rtype) not in spaces and rtype not in used_types:
-            why = (f"{c(rtype)} is a relationship type of {', '.join(table.metamodels_of(rtype))}, which the model "
-                   f"does not conform to (it conforms to {table.conforms_to(model)})")
+        rtype, why = relationship_type(model, table, forms, e["type"], spaces, used_types)
+        for considered in e.get("types_considered") or []:
+            # A type the person is shown as possible must be one the model could have, as for an element.
+            _, not_one = relationship_type(model, table, forms, considered, spaces, used_types)
+            if not_one:
+                problem(e, f"types_considered: {not_one}")
         if why:
             problem(e, f"type: {why}")
             continue
@@ -162,11 +181,14 @@ def check(model, reg, table=None, forms=None, contents=None):
         ends = [ok.get(e["from"]), ok.get(e["to"])]
         if None in ends:
             continue
-        same_key = (rtype, e["from"], e["to"])
+        # A type with no direction is one relationship either way round, so its key does not keep the order.
+        pair = (e["from"], e["to"]) if not forms.undirected(rtype) else tuple(sorted((e["from"], e["to"])))
+        same_key = (rtype, *pair)
         if same_key in seen:
-            out.problems.append(Finding(f"{seen[same_key]} and {eid} are one {local(rtype)} from {e['from']} to "
-                                        f"{e['to']}: make them one ({BIND} {seen[same_key]} --same {eid})",
-                                        [seen[same_key], eid]))
+            span = (f"between {pair[0]} and {pair[1]}" if forms.undirected(rtype) else
+                    f"from {pair[0]} to {pair[1]}")
+            out.problems.append(Finding(f"{seen[same_key]} and {eid} are one {local(rtype)} {span}: make them one "
+                                        f"({BIND} {seen[same_key]} --same {eid})", [seen[same_key], eid]))
         seen.setdefault(same_key, eid)
         out_ends = [d["id"] for d in ends if decided(d) == "left-out"]
         if out_ends:
@@ -193,21 +215,22 @@ def check(model, reg, table=None, forms=None, contents=None):
                     to_decide(at(where(e), implied))
             continue
         same = [r["iri"] for r in contents.relationships
-                if r["type"] == rtype and (r["source"], r["target"]) == tuple(iris)]
+                if r["type"] == rtype and forms.same_ends(rtype, iris, (r["source"], r["target"]))]
         out.in_model[eid] = same
+        span = (f"between {contents.label(iris[0])!r} and {contents.label(iris[1])!r}" if forms.undirected(rtype) else
+                f"from {contents.label(iris[0])!r} to {contents.label(iris[1])!r}")
         if e.get("removed") and state == "unresolved":  # the model's, to accept, or nothing to remove
             if same:
                 to_decide(at(where(e), f"the text removes the model's {local(rtype)} {c(same[0])}: accept it ({BIND} "
                                        f"{eid} --existing {c(same[0])}, or --exact for every such match), to remove it "
                                        f"in la-gram; or leave it out (--left-out WHY)"))
             else:
-                other = next((r for r in contents.relationships if (r["source"], r["target"]) == tuple(iris)
-                              and r["type"]), None)
+                other = next((r for r in contents.relationships if r["type"]
+                              and forms.same_ends(r["type"], iris, (r["source"], r["target"]))), None)
                 hint = (f"; it has {_a(local(other['type']))} between them, {c(other['iri'])}: bind the entry to it "
                         f"({BIND} {eid} --existing {c(other['iri'])})" if other else "")
-                to_open(e, f"marked removed, and the model has no {local(rtype)} from {contents.label(iris[0])!r} to "
-                           f"{contents.label(iris[1])!r}: nothing to remove; leave it out ({BIND} {eid} --left-out "
-                           f"WHY){hint}")
+                to_open(e, f"marked removed, and the model has no {local(rtype)} {span}: nothing to remove; leave it "
+                           f"out ({BIND} {eid} --left-out WHY){hint}")
             continue
         if gone and not e.get("removed") and state != "existing" and (state == "new" or not same):
             to_open(e, added)
@@ -221,8 +244,7 @@ def check(model, reg, table=None, forms=None, contents=None):
             if iri in same:
                 out.iris[eid] = iri
             else:
-                problem(e, f"bound to {binding['iri']}, which is no {local(rtype)} of the model from "
-                           f"{contents.label(iris[0])!r} to {contents.label(iris[1])!r}")
+                problem(e, f"bound to {binding['iri']}, which is no {local(rtype)} of the model {span}")
         elif same and state == "new":
             out.duplicates.add(eid)
             out.warnings.append(at(where(e), f"new, and the model has this {local(rtype)} already, {c(same[0])}: "
@@ -322,6 +344,56 @@ def run(model, reg, as_json=False):
                          indent=2, ensure_ascii=False))
         return code
     report(model, reg, checked)
+    return code
+
+
+def run_candidates(model, reg, paths, as_json=False):
+    """`register check --candidates FILE`: what `import`, `locate` and `check` would say of candidates files, for
+    the agent that wrote them, and the lines of their segments nothing accounts for; nothing is written. Returns
+    the exit code: 1 when there is something to correct."""
+    problems, entries, cover, views, segments = read_candidates(reg, paths)
+    data, brought = with_candidates(reg, entries, cover, views)
+    problems += brought
+    trial = reg.trial(data)
+    ids = {e.get("id") for e in entries}
+    names = {v.get("name") for v in views}
+    placed, back, counts = place_quotes(trial)
+    problems += [p for p in placed if p not in problems]
+    back = [b for b in back if b.get("entry") in ids or ("view" in b and b["view"] in names)]
+    checked = check(model, trial)
+    # Its own entries' problems: what two files have alike is for the coordinator to make one.
+    problems += [p for p in checked.problems if p.entries and set(p.entries) <= ids and p not in problems]
+    gaps, rows = [], segments_of(reg)
+    for seg in dict.fromkeys(segments.values()):
+        row = rows.get(seg)
+        cov = next((r for r in checked.coverage if row and r["source"] == row["source"]), None)
+        if cov is None:
+            continue
+        a, b = row["lines"]
+        missing = [[max(x, a), min(y, b)] for x, y in cov["not_covered"] if x <= b and y >= a]
+        if missing:
+            gaps.append({"segment": seg, "source": row["source"], "lines": missing})
+    code = 1 if problems or back or gaps else 0
+    if as_json:
+        print(json.dumps({"command": f"{COMMAND} register check", "version": __version__, "register": reg.path,
+                          "model": model.model_iri, "candidates": [os.path.abspath(p) for p in paths],
+                          "entries": len(entries), "views": len(views), "coverage": len(cover), "quotes": counts,
+                          "back": back, "problems": as_json_list(problems), "not_accounted_for": gaps, "exit": code},
+                         indent=2, ensure_ascii=False))
+        return code
+    what = os.path.basename(paths[0]) if len(paths) == 1 else f"{len(paths)} files"
+    print(f"{what}: {len(entries)} entries, {len(views)} view{'s' if len(views) != 1 else ''}, {len(cover)} coverage "
+          f"ranges, as register import reads them; nothing written")
+    if back:
+        print("quotes register locate cannot place: quote the words as written, or more of them")
+        for x in back:
+            print(f"  - {x['entry'] if 'entry' in x else 'view ' + str(x['view'])}, quote {x['quote']}: {x['why']}")
+    _problems(problems)
+    for g in gaps:
+        print(f"lines of {g['segment']} not accounted for: {show_ranges([tuple(r) for r in g['lines']])}: quote them "
+              "in an entry, or give them in coverage as no-record, omitted (with a reason) or unresolved")
+    if not code:
+        print("nothing to correct")
     return code
 
 

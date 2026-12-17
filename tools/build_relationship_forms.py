@@ -17,7 +17,11 @@ an owl:Class with an arch:unqualifiedForm, gets two IRIs:
                arch:hasQualifiedRelationship.
 
 That is how la-gram resolves both when it creates a relationship, so a relationship the
-skill adds is written as la-gram would write it.
+skill adds is written as la-gram would write it. A class that says it has no direction,
+with arch:undirected true, gets
+
+  undirected   true: a relationship of it from A to B is the same as one from B to A.
+               Only the class's own statement counts, as the annotation is not inherited.
 
 The table also records the license of each namespace its classes come from, as the
 ontologies' catalog (catalog.ttl, read from the same directories) declares it: NOTICE
@@ -93,11 +97,14 @@ def main():
             level = sorted({s for c in level for s in supers.get(c, []) if s not in seen})
         return FALLBACK
 
+    undirected = {r["c"] for r in _rows(store, prefix + "SELECT ?c WHERE { ?c arch:undirected ?v . FILTER(?v = true) }")}
     table = {}
     for r in sorted(classes, key=lambda r: r["c"]):
         if r["c"] in table:
             continue
         table[r["c"]] = {"unqualified": r["u"], "qualified": qualified(r["c"])}
+        if r["c"] in undirected:
+            table[r["c"]]["undirected"] = True
     licenses = {}
     for r in _rows(store, prefix + "SELECT ?ns ?lic WHERE { ?a vann:preferredNamespaceUri ?ns ; dcterms:license ?lic }"):
         licenses.setdefault(r["ns"], set()).add(r["lic"])
@@ -122,7 +129,8 @@ def main():
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(out, f, indent=1, sort_keys=False)
         f.write("\n")
-    print(f"{len(table)} relationship classes from {len(files)} files -> {os.path.normpath(a.out)}")
+    print(f"{len(table)} relationship classes, {sum(1 for v in table.values() if v.get('undirected'))} with no direction, "
+          f"from {len(files)} files -> {os.path.normpath(a.out)}")
     for lic in sorted({str(v) for v in namespaces.values()}):
         print(f"  {lic}: {', '.join(ns for ns, v in namespaces.items() if str(v) == lic)}")
     return 0

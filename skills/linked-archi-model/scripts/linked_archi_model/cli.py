@@ -106,6 +106,9 @@ def _parser():
     q = rs.add_parser("check", help="the register against the model: problems, and what is still open")
     q.add_argument("model")
     q.add_argument("register")
+    q.add_argument("--candidates", nargs="+", metavar="FILE",
+                   help="instead, candidates files as import, locate and check would take them, for the agent that "
+                        "wrote them: what to correct; nothing is written")
     q = rs.add_parser("review", help="review.md for the person, and resolve.json, beside the register")
     q.add_argument("model")
     q.add_argument("register")
@@ -124,6 +127,8 @@ def _parser():
     w.add_argument("--unresolved", action="store_true", help="to decide again")
     w.add_argument("--exact", action="store_true",
                    help="bind every entry of the review's first list: the same name and type as one element")
+    q.add_argument("--type", metavar="TYPE", help="with --new: the type it is, one of those considered or another; "
+                                                "a left-out entry becomes an element of it")
     q.add_argument("--by", choices=("person", "rule"), default="person", help="who decided (default person)")
     q = rs.add_parser("spec", help="model-spec.yaml and a spec for each view, from a register with nothing open")
     q.add_argument("model")
@@ -193,7 +198,9 @@ def _register(a):
         return locate(reg, as_json=a.json)
     model = ModelFile(a.model)
     if a.action == "check":
-        from .register_check import run
+        from .register_check import run, run_candidates
+        if a.candidates:
+            return run_candidates(model, reg, a.candidates, as_json=a.json)
         return run(model, reg, as_json=a.json)
     if a.action == "review":
         from .register_review import review
@@ -203,7 +210,8 @@ def _register(a):
         if a.exact == bool(a.entry):
             raise ModelError("give an entry and its answer, or --exact alone")
         return bind(model, reg, a.entry, existing=a.existing, new=a.new, left_out=a.left_out, same=a.same,
-                    not_same=a.not_same, unresolved=a.unresolved, exact=a.exact, by=a.by, as_json=a.json)
+                    not_same=a.not_same, unresolved=a.unresolved, exact=a.exact, by=a.by, type_=a.type,
+                    as_json=a.json)
     from .register_spec import run
     return run(model, reg, added=a.added, as_json=a.json)
 

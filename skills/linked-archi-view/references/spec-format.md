@@ -76,7 +76,7 @@ spec and change what needs it.
 
 | Key | |
 |---|---|
-| `from`, `to` | box keys: the relationship's source and target, whatever the arrow looks like |
+| `from`, `to` | box keys: the relationship's source and target, whatever the arrow looks like. A relationship whose type has no direction (`arch:undirected` in its metamodel, as ArchiMate's Association) may be given either way round: the line is drawn as the relationship runs, its `points` or `bends` reversed, and the report says so by its `from` and `to` |
 | `type` | its class: `ReadAccess`, `am4:ReadAccess` or an IRI. A bare name is looked for among the model's relationship types, then in the metamodels la-gram bundles |
 | `relationship` | or the relationship itself, by IRI or local name |
 | `pick` | the one to draw when several relationships of the type join the two |

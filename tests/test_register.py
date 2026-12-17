@@ -308,6 +308,48 @@ class StartAndLocate(RegisterWork):
         self.assertEqual(self.entry("s1-2.e1")["evidence"][0]["segment"], "s1-2")
         self.assertEqual(self.data()["sources"][0]["coverage"], [{"lines": [1, 1], "status": "no-record"}])
 
+    def test_an_agent_checks_its_own_file_and_nothing_is_written(self):
+        self.start(entries=[], coverage=[], views=[], locate=False)
+        code, out = self.call("register", "segment", self.path)
+        self.assertEqual(code, 0, out)
+        path = os.path.join(self.dir, "s1-1.json")
+
+        def write(entries, coverage):
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"segment": "s1-1", "entries": entries, "coverage": coverage}, f)
+
+        def element(eid, name, type_, quote):
+            return {"id": eid, "kind": "element", "name": name, "type": type_,
+                    "evidence": [{"source": "s1", "quote": quote, "origin": "source-explicit"}]}
+        write([element("s1-1.e1", "Web shop", "ApplicationComponent", "how orders leave the web shop"),
+               element("s1-1.e2", "Order events", "Gadget", "So Order events is a new component?"),
+               element("s1-1.e3", "Order bus", "ApplicationComponent", "the order bus")],
+              [{"source": "s1", "lines": [1, 1], "status": "no-record"}])
+        with open(self.path, "rb") as f:
+            before = f.read()
+        code, report = self.json_of("register", "check", self.model, self.path, "--candidates", path)
+        self.assertEqual(code, 1, report)
+        self.assertEqual((report["entries"], report["coverage"]), (3, 1))
+        self.assertEqual(len(report["problems"]), 1, report["problems"])
+        self.assertTrue(report["problems"][0]["message"].startswith("s1-1.e2 (Order events): type: no element type "
+                                                                    "'Gadget'"), report["problems"])
+        self.assertEqual([(b["entry"], b["quote"]) for b in report["back"]], [("s1-1.e3", 1)])
+        self.assertEqual(report["not_accounted_for"], [{"segment": "s1-1", "source": "s1", "lines": [[4, 6], [8, 16]]}])
+        with open(self.path, "rb") as f:
+            self.assertEqual(f.read(), before)  # the coordinator's register, as it was
+        self.assertFalse(os.path.exists(os.path.join(self.run_dir, "review.md")))
+        # Corrected, it has nothing more to say; and its text report says so.
+        write([element("s1-1.e1", "Web shop", "ApplicationComponent", "how orders leave the web shop"),
+               element("s1-1.e2", "Order events", "ApplicationComponent", "So Order events is a new component?")],
+              [{"source": "s1", "lines": [1, 1], "status": "no-record"},
+               {"source": "s1", "lines": [4, 6], "status": "no-record"},
+               {"source": "s1", "lines": [8, 16], "status": "omitted", "reason": "not this test's"}])
+        code, out = self.register("check", "--candidates", path)
+        self.assertEqual(code, 0, out)
+        self.assertIn("s1-1.json: 2 entries, 0 views, 3 coverage ranges, as register import reads them; nothing "
+                      "written", out)
+        self.assertIn("nothing to correct", out)
+
     def test_imports_the_views_the_agents_propose_with_their_quotes(self):
         self.start(entries=[], coverage=[], views=[], locate=False)
 
@@ -476,6 +518,17 @@ class Check(RegisterWork):
         self.assertEqual(len(found), 1, self.problem_list(report))
         self.assertIn("ArchiMate 3.2", found[0])
 
+    def test_a_relationships_types_considered_are_ones_the_model_could_have(self):
+        entries = copy.deepcopy(ENTRIES)
+        entries[6]["types_considered"] = ["Serving"]  # r1
+        entries[7]["types_considered"] = ["https://meta.linked.archi/archimate3/onto#Flow"]  # r2: ArchiMate 3.2's
+        self.start(entries=entries)
+        code, report = self.json_of("register", "check", self.model, self.path)
+        self.assertEqual(code, 1, report)
+        found = [p for p in self.problem_list(report) if "types_considered" in p]
+        self.assertEqual(len(found), 1, found)
+        self.assertTrue(found[0].startswith("r2 (e2 → e3): types_considered: ") and "ArchiMate 3.2" in found[0], found)
+
     def start_again(self, entries):
         os.remove(self.path)
         self.start(entries=entries)
@@ -615,6 +668,71 @@ class ReviewAndBind(RegisterWork):
         code, out = self.register("bind", "x1", "--same", "x4")
         self.assertEqual(code, 0, out)
         self.assertEqual(self.entry("x1")["reason"], "a person; she runs the meeting")
+
+    def test_a_type_in_doubt_is_the_persons_to_choose(self):
+        entries = copy.deepcopy(ENTRIES)
+        entries[6]["types_considered"] = ["Serving"]  # r1, Flow from the web shop to the feed
+        entries.append({"id": "r5", "kind": "relationship", "type": "Triggering", "from": "e1", "to": "e2",
+                        "evidence": [q("The web shop publishes to it")]})
+        self.start(entries=entries)
+        self.register("review")
+        sheet = self.sheet()
+        self.assertIn("Types considered: ApplicationInterface; new as one of them: `la-model register bind MODEL "
+                      "REGISTER e2 --new --type ApplicationInterface`.", sheet)
+        self.assertIn("- r1 Flow: Web shop → Order events: to add; Serving considered too (`--new --type Serving`)",
+                      sheet)
+        # Two relationships between the same ends are one, its type in doubt: the other is kept as considered.
+        code, out = self.register("bind", "r1", "--same", "r5")
+        self.assertEqual(code, 0, out)
+        self.assertEqual((self.entry("r1")["type"], self.entry("r1")["types_considered"]), ("Flow", ["Serving", "Triggering"]))
+        code, out = self.register("bind", "r1", "--new", "--type", "Serving")
+        self.assertEqual(code, 0, out)
+        self.assertIn("r1: new; its type is now Serving", out)
+        r1 = self.entry("r1")
+        self.assertEqual((r1["type"], r1["types_considered"], r1["binding"]["state"]),
+                         ("Serving", ["Triggering", "Flow"], "new"))
+        code, out = self.register("bind", "e2", "--new", "--type", "ApplicationInterface")
+        self.assertEqual(code, 0, out)
+        e2 = self.entry("e2")
+        self.assertEqual((e2["type"], e2["types_considered"]), ("ApplicationInterface", ["ApplicationComponent"]))
+        code, out = self.register("bind", "e2", "--new", "--type", "Gadget")
+        self.assertEqual(code, 1)
+        self.assertIn("--type: no element type 'Gadget'", out)
+        code, out = self.register("bind", "e2", "--existing", ORDER, "--type", "DataObject")
+        self.assertEqual(code, 1)
+        self.assertIn("--type goes with --new", out)
+
+    def test_a_left_out_entry_the_person_wants_modelled_becomes_an_element(self):
+        entries = copy.deepcopy(ENTRIES)
+        entries.append({"id": "x4", "kind": "left-out", "name": "payments", "reason": "a team's system",
+                        "evidence": [q("calls Payments directly")]})
+        self.start(entries=entries)
+        self.register("review")
+        self.assertIn("One left out that the model should have becomes an element: `la-model register bind MODEL "
+                      "REGISTER ID --new --type TYPE`, or `--existing IRI`.", self.sheet())
+        code, out = self.register("bind", "x3", "--new")
+        self.assertEqual(code, 1)
+        self.assertIn("x3 is a left-out entry: to model it, give its type (--new --type TYPE) or the model's element "
+                      "(--existing IRI)", out)
+        code, out = self.register("bind", "x3", "--new", "--type", "ApplicationComponent")
+        self.assertEqual(code, 0, out)
+        self.assertIn("x3: no longer left out (considered and dropped): an element, new", out)
+        x3 = self.entry("x3")
+        self.assertEqual((x3["kind"], x3["name"], x3["type"], x3["binding"]["state"], "reason" in x3),
+                         ("element", "Fraud check", "ApplicationComponent", "new", False))
+        code, out = self.register("bind", "x4", "--existing", PAYMENTS)
+        self.assertEqual(code, 0, out)
+        x4 = self.entry("x4")
+        self.assertEqual((x4["kind"], x4["type"], x4["binding"]["iri"], "types_considered" in x4),
+                         ("element", "am4:ApplicationComponent", PAYMENTS, False))
+        # An element entry now, it is checked as one: with e3, two entries of one name and type.
+        code, report = self.json_of("register", "check", self.model, self.path)
+        self.assertIn("e3 and x4: each is an Application Component named 'Payments': make them one (la-model register "
+                      "bind MODEL REGISTER e3 --same x4), or name them apart", self.problem_list(report))
+        code, out = self.register("bind", "e3", "--same", "x4")
+        self.assertEqual(code, 0, out)
+        code, report = self.json_of("register", "check", self.model, self.path)
+        self.assertEqual((code, report["problems"]), (0, []), report)
 
     def test_two_entries_marked_as_possibly_one_can_be_two(self):
         self.start()
@@ -832,6 +950,64 @@ class Removals(RegisterWork):
         # Said, for the one kept was not: the mark may have been the other name's only.
         self.assertIn('e5 is now marked removed, as e4 was: take "removed" out of e5 if the text does not remove it',
                       out)
+
+
+class NoDirection(RegisterWork):
+    """ArchiMate's association has no direction (arch:undirected in its metamodel): from the web shop to Payments
+    it is the association from Payments to the web shop. A flow has one."""
+
+    def association(self, eid, a, b, kind="Association"):
+        return {"id": eid, "kind": "relationship", "type": kind, "from": a, "to": b,
+                "evidence": [q("calls Payments directly")]}
+
+    def test_an_association_either_way_round_is_one(self):
+        self.start(ENTRIES + [self.association("r5", "e1", "e3"), self.association("r6", "e3", "e1"),
+                              self.association("r7", "e3", "e1", "Flow")])
+        code, report = self.json_of("register", "check", self.model, self.path)
+        problems = self.problem_list(report)
+        self.assertIn("r5 and r6 are one Association between e1 and e3: make them one "
+                      "(la-model register bind MODEL REGISTER r5 --same r6)", problems)
+        self.assertEqual([p for p in problems if "r7" in p], [])  # r3's flow the other way round is another
+        code, out = self.register("bind", "r3", "--same", "r7")
+        self.assertEqual(code, 1, out)
+        self.assertIn("r3 and r7 are not one relationship: their ends are the other way round, and a Flow has a "
+                      "direction", out)
+        code, out = self.register("bind", "r5", "--same", "r6")
+        self.assertEqual(code, 0, out)
+        self.assertIn("r5 and r6: one thing, r5", out)
+        self.assertEqual((self.entry("r5")["from"], self.entry("r5")["to"]), ("e1", "e3"))
+
+    def test_an_association_kept_takes_no_flow_the_other_way_round(self):
+        # The one kept keeps its ends, so a type with a direction is kept only in its own order: the flow is kept.
+        self.start(ENTRIES + [self.association("r5", "e1", "e3"), self.association("r7", "e3", "e1", "Flow")])
+        code, out = self.register("bind", "r5", "--same", "r7")
+        self.assertEqual(code, 1, out)
+        self.assertIn("r5 and r7 are the other way round, and r7's Flow has a direction: keep r7 "
+                      "(la-model register bind MODEL REGISTER r7 --same r5)", out)
+        code, out = self.register("bind", "r7", "--same", "r5")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.entry("r7")["types_considered"], ["Association"])
+
+    def test_the_models_association_is_the_entry_the_other_way_round(self):
+        spec = self.spec({"source": "https://example.org/acme/decisions/ADR-7",
+                          "relationships": [{"type": "Association", "from": "Web shop", "to": "Payments"}]})
+        from linked_archi_model.add import add_content
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(add_content(self.model, spec, os.path.join(self.dir, "added"), write=True, fix=False), 0,
+                             out.getvalue())
+        association = rows(read(self.model), "SELECT ?r WHERE { ?r a am4:Association }")[0]["r"]
+        self.start(ENTRIES + [self.association("r5", "e3", "e1")])
+        for eid, iri in (("e1", WEB_SHOP), ("e3", PAYMENTS)):
+            code, out = self.register("bind", eid, "--existing", iri)
+            self.assertEqual(code, 0, out)
+        code, report = self.json_of("register", "check", self.model, self.path)
+        self.assertTrue([o for o in report["open"] if o["message"].startswith("r5")
+                         and "the model has this Association already" in o["message"]], report["open"])
+        code, out = self.register("bind", "--exact")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.entry("r5")["binding"], {"state": "existing", "iri": association, "by": "rule"})
+        code, report = self.json_of("register", "check", self.model, self.path)
+        self.assertEqual(self.problem_list(report), [])
 
 
 class SpecKeys(Work):

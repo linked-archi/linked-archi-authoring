@@ -28,6 +28,17 @@ class Forms:
     def named(self, name):
         return sorted(c for c in self.classes if local(c) == name)
 
+    def undirected(self, class_iri):
+        """Whether the class's metamodel says it has no direction (`arch:undirected`): a relationship of it from A
+        to B is the same relationship as one from B to A. A class the table does not know has a direction."""
+        return bool(self.classes.get(class_iri, {}).get("undirected"))
+
+    def same_ends(self, class_iri, ends, other):
+        """Whether `other`, a (source, target) pair, is `ends` for a relationship of `class_iri`: in order, or
+        either way round when the class has no direction."""
+        ends, other = tuple(ends), tuple(other)
+        return other == ends or (self.undirected(class_iri) and other == ends[::-1])
+
 
 def model_relationship_types(model):
     """The relationship classes the model uses, other than core's."""

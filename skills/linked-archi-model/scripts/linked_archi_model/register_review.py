@@ -15,16 +15,17 @@ binding changes nothing in the model.
 """
 import json
 import os
+import re
 
 from . import COMMAND, __version__
 from .add import _a
-from .elements import ElementTypes
+from .elements import ElementTypes, resolve as resolve_element_type
 from .findings import Finding
-from .forms import Forms, resolve_type
+from .forms import Forms, model_relationship_types, resolve_type
 from .names import Contents, key
 from .rdf import ModelError, local
-from .register import _problems, as_json_list, coverage_lines, decided, inferred, where
-from .register_check import check, summary
+from .register import BIND, _problems, as_json_list, coverage_lines, decided, inferred, where
+from .register_check import check, relationship_type, summary
 from .resolve import ARTICLE, RANKS, _Context, _matches, candidates as resolve_candidates, resolve_names
 
 REVIEW = "review.md"
@@ -82,7 +83,7 @@ def exact_relationships(reg, checked, exact):
         if None in ends or not type_iri:
             continue
         same = [r["iri"] for r in checked.contents.relationships
-                if r["type"] == type_iri and (r["source"], r["target"]) == tuple(ends)]
+                if r["type"] == type_iri and checked.forms.same_ends(type_iri, ends, (r["source"], r["target"]))]
         if len(same) == 1:
             out[e["id"]] = same[0]
     return out
@@ -91,8 +92,19 @@ def exact_relationships(reg, checked, exact):
 def _checked(model, reg):
     table, forms, contents = ElementTypes(), Forms(), Contents(model)
     checked = check(model, reg, table, forms, contents)
-    checked.contents, checked.table = contents, table
+    checked.contents, checked.table, checked.forms = contents, table, forms
     return checked
+
+
+def _undirected(model):
+    """Whether a relationship entry's type, as the register gives it, has no direction in its metamodel."""
+    table, forms = ElementTypes(), Forms()
+    spaces, used = table.spaces(model), set(model_relationship_types(model))
+
+    def undirected(ref):
+        rtype, why = relationship_type(model, table, forms, ref, spaces, used)
+        return not why and forms.undirected(rtype)
+    return undirected
 
 
 def review(model, reg, limit=LIMIT, as_json=False):
@@ -257,7 +269,8 @@ def sheet(model, reg, checked, found, exact, rel_exact):
         if e.get("names"):
             said.append("Also called " + ", ".join(f"“{n}”" for n in e["names"]) + ".")
         if e.get("types_considered"):
-            said.append("Types considered: " + ", ".join(e["types_considered"]) + ".")
+            said.append("Types considered: " + ", ".join(e["types_considered"]) + "; new as one of them: "
+                        f"`la-model register bind MODEL REGISTER {eid} --new --type {e['types_considered'][0]}`.")
         if e.get("definition"):
             said.append(f"Definition: {e['definition']}")
         if e.get("removed"):
@@ -305,7 +318,12 @@ def sheet(model, reg, checked, found, exact, rel_exact):
     out += ["## 4. Decided, and the relationships to add", "",
             "A relationship to add is added as it is once its ends are decided: leave out any the model should not "
             "have (`la-model register bind MODEL REGISTER ID --left-out WHY`). One the text only implies is added "
-            "only if you say so.", ""]
+            "only if you say so. One left out that the model should have becomes an element: `la-model register bind "
+            "MODEL REGISTER ID --new --type TYPE`, or `--existing IRI`.", ""]
+
+    def doubt(e):
+        tc = e.get("types_considered") or []
+        return f"; {', '.join(tc)} considered too (`--new --type {tc[0]}`)" if tc else ""
     lines = []
     for e in reg.entries:
         state, b = decided(e), e.get("binding") or {}
@@ -320,11 +338,11 @@ def sheet(model, reg, checked, found, exact, rel_exact):
             elif e["id"] not in rel_exact and not checked.in_model.get(e["id"]):  # the model's are in 1
                 if state == "unresolved" and inferred(e):
                     lines.append(f"- {what}: inferred, no quote states it: to add only if you say so (`--new`), else "
-                                 "`--left-out WHY`")
+                                 f"`--left-out WHY`{doubt(e)}")
                     lines += [f"  > {_quote(ev.get('quote', ''))} — {_place(reg, ev)}"
                               for ev in e.get("evidence") or [] if isinstance(ev, dict)]
                 else:
-                    lines.append(f"- {what}: to add" + (f" (by {b.get('by')})" if state == "new" else ""))
+                    lines.append(f"- {what}: to add" + (f" (by {b.get('by')})" if state == "new" else "") + doubt(e))
         elif e.get("kind") == "left-out":
             lines.append(f"- {e['id']} {('“' + e['name'] + '” ') if e.get('name') else ''}left out: {e.get('reason')}")
         elif state == "existing":
@@ -411,10 +429,12 @@ def sheet(model, reg, checked, found, exact, rel_exact):
 
 
 def bind(model, reg, eid=None, existing=None, new=False, left_out=None, same=None, not_same=None, unresolved=False,
-         exact=False, by="person", as_json=False):
+         exact=False, by="person", type_=None, as_json=False):
     """`register bind`: one answer written back into the register; returns the exit code."""
     done, problems = [], []
     try:
+        if type_ is not None and not new:
+            raise ModelError("--type goes with --new: the type a new element or relationship is; the model's has its own")
         if exact:
             done = _bind_exact(model, reg)
         else:
@@ -422,11 +442,11 @@ def bind(model, reg, eid=None, existing=None, new=False, left_out=None, same=Non
             if e is None:
                 raise ModelError(f"{eid} is no entry of the register")
             if same or not_same:
-                done = [_merge(reg, e, same) if same else _not_same(reg, e, not_same)]
+                done = [_merge(reg, e, same, _undirected(model)) if same else _not_same(reg, e, not_same)]
             elif e.get("kind") == "left-out":
-                raise ModelError(f"{eid} is a left-out entry: it has no binding")
+                done = [_model_it(model, reg, e, existing, new, type_, by)]
             else:
-                done = [_answer(model, reg, e, existing, new, left_out, unresolved, by)]
+                done = [_answer(model, reg, e, existing, new, left_out, unresolved, by, type_)]
     except ModelError as ex:
         problems.append(Finding(str(ex)))
     if done and not problems:
@@ -450,7 +470,58 @@ def _binding(e):
     return e.get("binding") if isinstance(e.get("binding"), dict) else {}
 
 
-def _answer(model, reg, e, existing, new, left_out, unresolved, by):
+def _model_it(model, reg, e, existing, new, type_, by):
+    """A left-out entry the person wants modelled: an element entry, of the model's element or new of the type given."""
+    eid = e["id"]
+    if existing is None and not (new and type_ is not None):
+        raise ModelError(f"{eid} is a left-out entry: to model it, give its type (--new --type TYPE) or the model's "
+                         "element (--existing IRI)")
+    if not (isinstance(e.get("name"), str) and e["name"].strip()):
+        raise ModelError(f"{eid} has no name: give it one in the register first, then model it")
+    reason = e.pop("reason", None)
+    e["kind"] = "element"
+    done = _answer(model, reg, e, existing, new, None, False, by, type_)
+    return f"{eid}: no longer left out ({reason}): an element, {done.split(': ', 1)[1]}"
+
+
+def _considered(e, now):
+    """The types an entry was considered as, once it is `now`: its old type kept, the new one taken out."""
+    out = [t for t in e.get("types_considered") or [] if _type_key(t) != _type_key(now)]
+    if e.get("type") and _type_key(e["type"]) != _type_key(now) and _type_key(e["type"]) not in {_type_key(t) for t in out}:
+        out.append(e["type"])
+    return out
+
+
+def _type_key(t):
+    """A type as compared: `Serving`, `am4:Serving` and its IRI are one."""
+    return key(re.split(r"[#/:]", str(t).rstrip("/#"))[-1])
+
+
+def _retype(model, e, ref):
+    """The entry takes the type the person gives, one the model could have; the one it had is kept as considered.
+    Returns what the report says of it."""
+    if e.get("kind") == "relationship":
+        iri, why = relationship_type(model, ElementTypes(), Forms(), ref)
+        label = local(iri) if iri else None
+    else:
+        table = ElementTypes()
+        iri, why, _ = resolve_element_type(model, table, Contents(model), ref)
+        label = table.label(iri) if iri else None
+    if why:
+        raise ModelError(f"--type: {why}")
+    if e.get("type") and _type_key(e["type"]) == _type_key(ref):
+        return ""
+    had = bool(e.get("type"))
+    considered = _considered(e, ref)
+    e["type"] = str(ref).strip()
+    if considered:
+        e["types_considered"] = considered
+    else:
+        e.pop("types_considered", None)
+    return f"; its type is now {label}" if had else f", {_a(label)}"
+
+
+def _answer(model, reg, e, existing, new, left_out, unresolved, by, type_=None):
     eid, c, old = e["id"], model.compact, _binding(e)
     keep = {"candidates": old["candidates"]} if "candidates" in old else {}  # none listed is worth keeping too
     if existing is not None:
@@ -471,7 +542,8 @@ def _answer(model, reg, e, existing, new, left_out, unresolved, by):
                     if e.get("type") and key(str(e["type"])) not in {key(t) for t in considered}:
                         considered.append(e["type"])
                     e["type"] = c(found["type"]) if ":" in c(found["type"]) else found["type"]
-                    e["types_considered"] = considered
+                    if considered:
+                        e["types_considered"] = considered
                     note = f"; its type is now the element's, {table.label(found['type'])}"
             return f"{eid}: existing, {found['label']!r} ({c(iri)}){note}"
         iri = model.expand(existing)
@@ -486,16 +558,21 @@ def _answer(model, reg, e, existing, new, left_out, unresolved, by):
             except ModelError:
                 wanted = None
             if wanted != rel["type"]:
-                # The model's relationship is what it is: the entry takes its type, as an element entry does.
+                # The model's relationship is what it is: the entry takes its type, and keeps the other as considered,
+                # as an element entry does.
+                considered = _considered(e, local(rel["type"]))
                 e["type"] = c(rel["type"]) if ":" in c(rel["type"]) else rel["type"]
+                if considered:
+                    e["types_considered"] = considered
                 note = f"; its type is now the relationship's, {local(rel['type'])}"
         return f"{eid}: existing, the model's {local(rel['type'] or '')} {c(iri)}{note}"
     if new:
         if e.get("removed"):
             raise ModelError(f"{eid} is marked removed: the text says it goes, so it is the model's (--existing) or "
                              "left out (--left-out WHY), not new")
+        note = _retype(model, e, type_) if type_ is not None else ""
         e["binding"] = {"state": "new", "by": by, **keep}
-        return f"{eid}: new"
+        return f"{eid}: new{note}"
     if left_out is not None:
         if not str(left_out).strip():
             raise ModelError("--left-out says why: a person, a team, an action, an element of another model, …")
@@ -561,8 +638,10 @@ def _not_same(reg, e, other_id):
     return f"{e['id']} and {other_id}: two things"
 
 
-def _merge(reg, keep, gone_id):
-    """Make `gone_id` one with `keep`: its names, quotes and binding go to `keep`, and every reference to it too."""
+def _merge(reg, keep, gone_id, undirected=lambda ref: False):
+    """Make `gone_id` one with `keep`: its names, quotes and binding go to `keep`, and every reference to it too.
+    `undirected(type)` says whether a relationship type has no direction: two relationships the other way round
+    are one when each type `gone_id` is or may be has none, as `keep`'s ends become its ends."""
     gone = reg.entry(gone_id)
     kid = keep["id"]
     if gone is None:
@@ -573,9 +652,17 @@ def _merge(reg, keep, gone_id):
         raise ModelError(f"{kid} is {_a(str(keep.get('kind')))} entry and {gone_id} {_a(str(gone.get('kind')))}: "
                          "they are not one thing")
     kind = keep["kind"]
-    if kind == "relationship" and (key(str(keep.get("type"))) != key(str(gone.get("type")))
-                                   or (keep.get("from"), keep.get("to")) != (gone.get("from"), gone.get("to"))):
-        raise ModelError(f"{kid} and {gone_id} are not one relationship: their types or ends differ")
+    if kind == "relationship" and (keep.get("from"), keep.get("to")) != (gone.get("from"), gone.get("to")):
+        if (keep.get("from"), keep.get("to")) != (gone.get("to"), gone.get("from")):
+            raise ModelError(f"{kid} and {gone_id} are not one relationship: their ends differ")
+        directed = next((t for t in [gone.get("type"), *(gone.get("types_considered") or [])]
+                         if t and not undirected(t)), None)
+        if directed:
+            if all(undirected(t) for t in [keep.get("type"), *(keep.get("types_considered") or [])] if t):
+                raise ModelError(f"{kid} and {gone_id} are the other way round, and {gone_id}'s {directed} has a "
+                                 f"direction: keep {gone_id} ({BIND} {gone_id} --same {kid})")
+            raise ModelError(f"{kid} and {gone_id} are not one relationship: their ends are the other way round, "
+                             f"and {_a(directed)} has a direction")
     a, b = _binding(keep), _binding(gone)
     if kind != "left-out" and a.get("state", "unresolved") != "unresolved" and \
             b.get("state", "unresolved") != "unresolved" and (a.get("state"), a.get("iri")) != (b.get("state"), b.get("iri")):
@@ -594,21 +681,25 @@ def _merge(reg, keep, gone_id):
                 merged_names.append(n)
         if merged_names:
             keep["names"] = merged_names
-        types = [t for t in [*(keep.get("types_considered") or []), gone.get("type"),
-                             *(gone.get("types_considered") or [])] if t]
-        considered, seen = [], {key(str(keep.get("type")))}
-        for t in types:
-            if key(t) not in seen:
-                seen.add(key(t))
-                considered.append(t)
-        if considered:
-            keep["types_considered"] = considered
         same = [x for x in [*(keep.get("possibly_same_as") or []), *(gone.get("possibly_same_as") or [])]
                 if x not in (kid, gone_id)]
         if same:
             keep["possibly_same_as"] = list(dict.fromkeys(same))
         else:
             keep.pop("possibly_same_as", None)
+    doubt = ""
+    if kind != "left-out":  # one thing of two types: the type kept, the other considered
+        types = [t for t in [*(keep.get("types_considered") or []), gone.get("type"),
+                             *(gone.get("types_considered") or [])] if t]
+        considered, seen = [], {_type_key(keep.get("type"))}
+        for t in types:
+            if _type_key(t) not in seen:
+                seen.add(_type_key(t))
+                considered.append(t)
+        if considered:
+            keep["types_considered"] = considered
+        if gone.get("type") and _type_key(gone["type"]) != _type_key(keep.get("type")):
+            doubt = f"; of type {keep.get('type')}, and {gone['type']} considered"
     for k in ("definition", "folder", "name", "reason"):
         if not keep.get(k) and gone.get(k):
             keep[k] = gone[k]
@@ -650,5 +741,5 @@ def _merge(reg, keep, gone_id):
             v["entries"] = list(dict.fromkeys(kid if x == gone_id else x for x in v["entries"]))
     reg.data["entries"] = [e for e in reg.data["entries"] if e is not gone]
     return f"{kid} and {gone_id}: one thing, {kid}" + (f" (also called {', '.join(repr(n) for n in keep['names'])})"
-                                                      if kind == "element" and keep.get("names") else "") + marked
+                                                      if kind == "element" and keep.get("names") else "") + doubt + marked
 

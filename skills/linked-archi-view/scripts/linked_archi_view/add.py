@@ -69,6 +69,15 @@ def _type_of(model, iri):
     return rows[0]["t"] if rows else None
 
 
+def _turn(lk):
+    """A line given the other way round from its relationship, which has no direction: drawn as the relationship
+    runs, from its source's box to its target's, so that la-gram reads the line's ends as the relationship's."""
+    lk["from"], lk["to"] = lk["to"], lk["from"]
+    for k in ("points", "bends"):  # the corners, from the box it now starts at
+        if isinstance(lk.get(k), list):
+            lk[k] = lk[k][::-1]
+
+
 def add_view(model_path, spec_path, outdir, write=False, out=None, fix=True, png=True, agent=None, as_json=False):
     """Run the command; returns the exit code (0 written or would be, 1 problems found).
 
@@ -227,20 +236,37 @@ def add_view(model_path, spec_path, outdir, write=False, out=None, fix=True, png
         if lk.get("relationship"):
             r = model.expand(lk["relationship"])
             ends = model.select(f"SELECT ?s ?t WHERE {{ <{r}> arch:source ?s ; arch:target ?t }}")
+            runs = (ends[0]["s"], ends[0]["t"]) if ends else None
             if not ends:
                 problem(f"{name}: relationship {lk['relationship']} is not in the model", link=number)
-            elif (ends[0]["s"], ends[0]["t"]) != (s["iri"], t["iri"]):
+            elif runs == (s["iri"], t["iri"]) or (runs == (t["iri"], s["iri"]) and forms.undirected(_type_of(model, r))):
+                if runs != (s["iri"], t["iri"]):
+                    _turn(lk)
+                    s, t = t, s
+                lk["rel"], rtype = r, _type_of(model, r)
+            else:
                 problem(f"{name}: {lk['relationship']} runs {c(ends[0]['s'])} → {c(ends[0]['t'])}, "
                         f"not {lk['from']} → {lk['to']}", link=number)
-            else:
-                lk["rel"], rtype = r, _type_of(model, r)
         elif s["iri"] and t["iri"] and not (lk.get("type") and not rtype):
             if rtype:
                 rows = model.select(f"""SELECT ?r WHERE {{ ?r a <{rtype}> ; arch:source <{s['iri']}> ;
                     arch:target <{t['iri']}> }} ORDER BY ?r""")
+                if not rows and forms.undirected(rtype):  # the one the other way round is the same relationship
+                    rows = model.select(f"""SELECT ?r WHERE {{ ?r a <{rtype}> ; arch:source <{t['iri']}> ;
+                        arch:target <{s['iri']}> }} ORDER BY ?r""")
+                    if rows:
+                        _turn(lk)
+                        s, t = t, s
             else:
                 rows = model.select(f"""SELECT ?r ?ty WHERE {{ ?r arch:source <{s['iri']}> ; arch:target <{t['iri']}> ;
                     a ?ty FILTER(!STRSTARTS(STR(?ty), STR(arch:))) }} ORDER BY ?r""")
+                if not rows:
+                    rows = [r for r in model.select(f"""SELECT ?r ?ty WHERE {{ ?r arch:source <{t['iri']}> ;
+                        arch:target <{s['iri']}> ; a ?ty FILTER(!STRSTARTS(STR(?ty), STR(arch:))) }} ORDER BY ?r""")
+                            if forms.undirected(r["ty"])]
+                    if rows:
+                        _turn(lk)
+                        s, t = t, s
                 kinds = sorted({r["ty"] for r in rows})
                 if len(kinds) > 1:
                     problem(f"{name}: several kinds of relationship join them "

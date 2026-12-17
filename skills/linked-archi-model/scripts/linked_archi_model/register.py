@@ -9,7 +9,8 @@ parts. What they find goes into one register, `register.json`, in the folder of 
   entries  what the texts name, each with the quotes that say it (`evidence`):
              element       a name, the other names the text uses, a type, the types considered,
                            a definition, a folder, a binding, and the entries it is possibly the same as
-             relationship  a type, `from` and `to` as entries, a definition, a binding
+             relationship  a type, the types considered, `from` and `to` as entries, a definition, a
+                           binding
              left-out      a reason: a person, a team, an action, a decision for the meeting's record
            An element or relationship the text says goes is `removed`: the model's, which a person
            removes in la-gram; the commands add to a model and never remove from it.
@@ -55,7 +56,8 @@ SOURCE_KEYS = ("id", "iri", "file", "sha256", "media_type", "coverage")
 ENTRY_KEYS = {
     "element": ("id", "kind", "name", "names", "type", "types_considered", "definition", "folder", "removed",
                 "evidence", "binding", "possibly_same_as", "merged"),
-    "relationship": ("id", "kind", "type", "from", "to", "definition", "removed", "evidence", "binding", "merged"),
+    "relationship": ("id", "kind", "type", "types_considered", "from", "to", "definition", "removed", "evidence",
+                     "binding", "merged"),
     "left-out": ("id", "kind", "name", "evidence", "reason", "merged"),
 }
 ENTRY_ORDER = ("id", "kind", "name", "names", "type", "types_considered", "from", "to", "definition", "folder",
@@ -139,6 +141,17 @@ class Register:
             return None if self.changed(source) else self.document(source)
         except ModelError:
             return None
+
+    def trial(self, data):
+        """The register with other data, to check what a change would do: its sources read once for both, and
+        never written."""
+        other = copy.copy(self)
+        other.data = data
+
+        def never():
+            raise ModelError("a trial of the register is never written")
+        other.save = never
+        return other
 
     def save(self):
         text = dump(normal(self.data)) + "\n"
@@ -402,6 +415,9 @@ def validate(reg):
         elif kind == "relationship":
             if not one_line(e.get("type")):
                 problem(place, "type: the relationship type the text means, such as Serving", eid)
+            if "types_considered" in e and (not isinstance(e["types_considered"], list)
+                                            or not all(one_line(x) for x in e["types_considered"])):
+                problem(place, "types_considered: a list of names, each one line", eid)
             for side in ("from", "to"):
                 ref = e.get(side)
                 if not isinstance(ref, str) or not ref:
@@ -808,17 +824,24 @@ def _problems(problems, title="problems"):
             print(f"  - {p}")
 
 
-def read_segments(reg):
-    """The segments of segments.json beside the register, by id: {id: (first, last)}; {} when there is none."""
+def segments_of(reg):
+    """The segments of segments.json beside the register, by id: {id: {source, lines: (first, last)}}; {} when
+    there is none."""
     path = os.path.join(reg.folder, SEGMENTS)
     if not os.path.isfile(path):
         return {}
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
-        return {s["id"]: (s["lines"][0], s["lines"][1]) for s in data.get("segments", [])}
-    except (ValueError, KeyError, TypeError, IndexError):
+        return {s["id"]: {"source": s.get("source"), "lines": (s["lines"][0], s["lines"][1])}
+                for s in data.get("segments", [])}
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError):
         raise ModelError(f"{path}: not as register segment writes it") from None
+
+
+def read_segments(reg):
+    """The segments' lines, by id: {id: (first, last)}; {} when there is no segments.json."""
+    return {k: v["lines"] for k, v in segments_of(reg).items()}
 
 
 # -- locating quotes: stage 4
@@ -831,6 +854,34 @@ def locate(reg, as_json=False):
     segment's lines narrow it. Found nowhere, or still in several places, it goes back to the agent
     that read its segment, with the closest line, or the places.
     """
+    problems, back, counts = place(reg)
+    changed = counts["placed"] or counts["moved"]
+    if changed:
+        reg.save()
+    code = 1 if problems or back else 0
+    result = {"command": f"{COMMAND} register locate", "version": __version__, "register": reg.path, **counts,
+              "back": back, "problems": as_json_list(problems), "exit": code}
+    if as_json:
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return code
+    print(f"register: {reg.path}")
+    print(f"quotes placed: {counts['placed']}, moved: {counts['moved']}, already in place: {counts['kept']}, "
+          f"to send back: {len(back)}")
+    if back:
+        print("to send back to the agent that read the segment:")
+        for seg in dict.fromkeys(b["segment"] for b in back):
+            print(f"  {seg or 'no segment given'}:")
+            for b in (x for x in back if x["segment"] == seg):
+                print(f"    - {b['entry'] if 'entry' in b else 'view ' + str(b['view'])}, quote {b['quote']}: {b['why']}")
+    _problems(problems)
+    if changed:
+        print(f"written: {reg.path}")
+    return code
+
+
+def place(reg):
+    """Each quote's lines, written into the register's data, not saved: (problems, what goes back to an agent,
+    {placed, moved, kept})."""
     problems, back, counts = [], [], {"placed": 0, "moved": 0, "kept": 0}
     source_ids = {s.get("id") for s in reg.sources}
     docs = {}
@@ -893,28 +944,7 @@ def locate(reg, as_json=False):
                 back.append({**item, "why": f"not in {_name(doc)}" + (f"; the closest line is {near[0]}: {near[1][:80]!r}"
                                                                      if near else ""),
                              "closest": list(near) if near else None})
-    changed = counts["placed"] or counts["moved"]
-    if changed:
-        reg.save()
-    code = 1 if problems or back else 0
-    result = {"command": f"{COMMAND} register locate", "version": __version__, "register": reg.path, **counts,
-              "back": back, "problems": as_json_list(problems), "exit": code}
-    if as_json:
-        print(json.dumps(result, indent=2, ensure_ascii=False))
-        return code
-    print(f"register: {reg.path}")
-    print(f"quotes placed: {counts['placed']}, moved: {counts['moved']}, already in place: {counts['kept']}, "
-          f"to send back: {len(back)}")
-    if back:
-        print("to send back to the agent that read the segment:")
-        for seg in dict.fromkeys(b["segment"] for b in back):
-            print(f"  {seg or 'no segment given'}:")
-            for b in (x for x in back if x["segment"] == seg):
-                print(f"    - {b['entry'] if 'entry' in b else 'view ' + str(b['view'])}, quote {b['quote']}: {b['why']}")
-    _problems(problems)
-    if changed:
-        print(f"written: {reg.path}")
-    return code
+    return problems, back, counts
 
 
 # -- the agents' candidates: stage 5
@@ -948,7 +978,45 @@ def import_candidates(reg, paths, as_json=False):
     Entries of one kind, name and type are named, for the coordinator to make one
     (`register bind ID --same OTHER`) or to name apart.
     """
-    problems, entries, cover, views = [], [], [], []
+    problems, entries, cover, views, _ = read_candidates(reg, paths)
+    trial, brought = with_candidates(reg, entries, cover, views)
+    problems += brought
+    if not problems:
+        reg.data = trial
+        reg.save()
+    same = {}
+    for e in reg.entries:
+        if e.get("kind") in KINDS and one_line(e.get("name")):
+            same.setdefault((e["kind"], key(e["name"]), key(str(e.get("type") or ""))), []).append(e["id"])
+    new_ids = {e.get("id") for e in entries}
+    to_join = [ids_ for ids_ in same.values() if len(ids_) > 1 and new_ids & set(ids_)] if not problems else []
+    code = 1 if problems else 0
+    result = {"command": f"{COMMAND} register import", "version": __version__, "register": reg.path,
+              "entries": 0 if problems else len(entries), "views": 0 if problems else len(views),
+              "coverage": 0 if problems else len(cover),
+              "same_name_and_type": to_join, "problems": as_json_list(problems), "exit": code}
+    if as_json:
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return code
+    if not problems:
+        print(f"imported {len(entries)} entries, {len(views)} view{'s' if len(views) != 1 else ''} and {len(cover)} "
+              f"coverage ranges from {len(paths)} file{'s' if len(paths) != 1 else ''}")
+    if to_join:
+        print(f"of one kind, name and type: make them one ({BIND} ID --same OTHER), or name them apart:")
+        for group in to_join:
+            print(f"  - {', '.join(group)}: {reg.entry(group[0]).get('name')!r}")
+    _problems(problems)
+    if problems:
+        print("nothing imported: send each file with a problem back to its agent")
+    else:
+        print(f"written: {reg.path}")
+    return code
+
+
+def read_candidates(reg, paths):
+    """Candidates files as `import` reads them: (problems, entries, coverage, views, {file: its segment}), the
+    entries and views copied, their quotes given the file's segment; the register as it was."""
+    problems, entries, cover, views, segments = [], [], [], [], {}
     ids = {e.get("id") for e in reg.entries}
     source_ids = {s.get("id") for s in reg.sources}
     for path in paths:
@@ -965,6 +1033,7 @@ def import_candidates(reg, paths, as_json=False):
         for k in sorted(set(data) - set(CANDIDATES_KEYS)):
             problems.append(Finding(f"{name}: unknown key {k!r}: a candidates file has {', '.join(CANDIDATES_KEYS)}"))
         segment = data.get("segment")
+        segments[path] = segment
         for e in data.get("entries") or []:
             if not isinstance(e, dict):
                 problems.append(Finding(f"{name}: an entry is a JSON object"))
@@ -997,45 +1066,19 @@ def import_candidates(reg, paths, as_json=False):
                 problems.append(Finding(f"{name}: coverage {i}: {why}"))
                 continue
             cover.append(c)
+    return problems, entries, cover, views, segments
+
+
+def with_candidates(reg, entries, cover, views):
+    """The register's data with what candidates files hold added, as `import` adds it: (a copy, the problems
+    of form they bring). The register as it was."""
     before, _ = validate(reg)
-    kept = reg.data
-    reg.data = trial = copy.deepcopy(kept)
-    trial.setdefault("entries", []).extend(entries)
+    trial = copy.deepcopy(reg.data)
+    trial.setdefault("entries", []).extend(copy.deepcopy(entries))
     for c in cover:
         source = next(s for s in trial["sources"] if s.get("id") == c["source"])
         source.setdefault("coverage", []).append({k: v for k, v in c.items() if k != "source"})
-    for v in views:
+    for v in copy.deepcopy(views):
         _add_view(trial.setdefault("views", []), v)
-    after, _ = validate(reg)
-    problems += [p for p in after if p not in before]
-    if problems:
-        reg.data = kept
-    else:
-        reg.save()
-    same = {}
-    for e in reg.entries:
-        if e.get("kind") in KINDS and one_line(e.get("name")):
-            same.setdefault((e["kind"], key(e["name"]), key(str(e.get("type") or ""))), []).append(e["id"])
-    new_ids = {e.get("id") for e in entries}
-    to_join = [ids_ for ids_ in same.values() if len(ids_) > 1 and new_ids & set(ids_)] if not problems else []
-    code = 1 if problems else 0
-    result = {"command": f"{COMMAND} register import", "version": __version__, "register": reg.path,
-              "entries": 0 if problems else len(entries), "views": 0 if problems else len(views),
-              "coverage": 0 if problems else len(cover),
-              "same_name_and_type": to_join, "problems": as_json_list(problems), "exit": code}
-    if as_json:
-        print(json.dumps(result, indent=2, ensure_ascii=False))
-        return code
-    if not problems:
-        print(f"imported {len(entries)} entries, {len(views)} view{'s' if len(views) != 1 else ''} and {len(cover)} "
-              f"coverage ranges from {len(paths)} file{'s' if len(paths) != 1 else ''}")
-    if to_join:
-        print(f"of one kind, name and type: make them one ({BIND} ID --same OTHER), or name them apart:")
-        for group in to_join:
-            print(f"  - {', '.join(group)}: {reg.entry(group[0]).get('name')!r}")
-    _problems(problems)
-    if problems:
-        print("nothing imported: send each file with a problem back to its agent")
-    else:
-        print(f"written: {reg.path}")
-    return code
+    after, _ = validate(reg.trial(trial))
+    return trial, [p for p in after if p not in before]

@@ -9,6 +9,44 @@ publishes that text on GitHub when the version is tagged.
 
 ## [Unreleased]
 
+### Added
+
+- `la-model register check MODEL REGISTER --candidates FILE …` checks an agent's own candidates
+  files before they are added: read as `register import` reads them, their quotes placed as
+  `register locate` places them, and nothing written. It lists the quotes it cannot place, the
+  problems of the files' entries and views, and the lines of their segment not accounted for, and
+  says `nothing to correct` when there are none. The extracting agent's brief has it run the check
+  until then.
+- `register bind ID --new --type TYPE` makes an entry new as one of the types considered, or as
+  another type the model could have; the type it had is kept in `types_considered`. The review
+  sheet gives that answer for an entry of a type in doubt.
+- A relationship entry may have `types_considered`, as an element entry has (Flow or Serving):
+  `register check` refuses one of no metamodel the model conforms to, and the review sheet names
+  them beside the relationship.
+- A left-out entry the person wants modelled becomes an element entry: `register bind ID
+  --existing IRI`, or `--new --type TYPE`. Its reason goes, and `bind` says what it was.
+- A relationship type that has no direction, as its metamodel says with `arch:undirected` on the
+  class (ArchiMate's and Basic's Association, the Core's), is the same relationship either way
+  round. `register check` finds two such entries the other way round to be one, and
+  `register bind ID --same OTHER` makes them one; `--exact` and the review sheet accept the model's
+  association whichever way it was entered; `la-model add` refuses the one the model has the other
+  way round; and `la-view add` draws a link given the other way round as its relationship runs.
+  A directed association is not one of them. `relationship-forms.json` marks these types
+  `undirected`.
+
+### Changed
+
+- `register bind ID --same OTHER` makes two relationships between the same ends one, whatever
+  their types: the entry kept keeps its type, and OTHER's is considered.
+- `register bind ID --existing IRI` keeps a relationship entry's own type in `types_considered`
+  when the entry takes the type of the model's relationship, as an element entry does.
+- `la-model resolve NAME --type TYPE`, and the candidates of the review sheet, put an element of
+  that type that has most of the name's words before one that is only close letter by letter:
+  "account service" finds Customer accounts before Stock service. A word's plural -s is set aside,
+  and a name's last word counts half.
+- The extracting agent's brief says that an agent writes its candidates file with its host's own
+  tool for files: the skill's `allowed-tools` pre-approves reading and `python3` only.
+
 ## [0.4.1] - 2026-12-16
 
 ### Added

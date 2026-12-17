@@ -334,6 +334,23 @@ class AddContent(Work):
         spec["relationships"][0]["duplicate"] = True
         self.assertEqual(self.run_add(self.spec(spec))[0], 0)
 
+    def test_an_association_the_other_way_round_is_the_one_the_model_has(self):
+        # ArchiMate's association has no direction (arch:undirected in its metamodel); a flow has one.
+        spec = {"source": ADR, "relationships": [{"type": "Association", "from": "Web shop", "to": "Payments"}]}
+        code, out = self.run_add(self.spec(spec), write=True)
+        self.assertEqual(code, 0, out)
+        spec["relationships"][0].update({"from": "Payments", "to": "Web shop"})
+        code, out = self.run_add(self.spec(spec))
+        self.assertEqual(code, 1, out)
+        self.assertIn("the model has this Association already", self.problems(out))
+        both = {"source": ADR, "relationships": [{"type": "Association", "from": "Order", "to": "Payments"},
+                                                 {"type": "Association", "from": "Payments", "to": "Order"}]}
+        code, out = self.run_add(self.spec(both))
+        self.assertEqual(code, 1, out)
+        self.assertIn("relationship 1 of the spec is the same", self.problems(out))
+        flow = {"source": ADR, "relationships": [{"type": "Flow", "from": "Payments", "to": "Web shop"}]}
+        self.assertEqual(self.run_add(self.spec(flow))[0], 0)
+
     def test_refuses_a_relationship_type_of_a_metamodel_the_model_does_not_conform_to(self):
         # la-gram-git check passes it: no shape of the model's metamodels names the class.
         serving = "https://meta.linked.archi/archimate3/onto#Serving"
@@ -656,6 +673,22 @@ class Resolve(Work):
         for name in ("card", "the card"):
             found = self.looked_up(name, type_="Service")[name]
             self.assertEqual([(m["name"], m["match"]) for m in found["matches"]], [("Card payment", "close")], name)
+
+    def test_with_a_type_weighs_the_word_that_tells_a_name_apart(self):
+        statements = []
+        for n, name in enumerate(("Customer accounts", "Stock service")):
+            iri = NS + f"element/word-{n}"
+            statements += [(iri, RDF + "type", AM4 + "ApplicationComponent"),
+                           (iri, SKOS + "prefLabel", ox.Literal(name, language="en")), (iri, ARCH + "inModel", NS + "model")]
+        self.extend_model(statements)
+        # "The account service" is Customer accounts by its word "account", plural or not; "service" says what kind
+        # of thing it is, as the type does, and Stock service shares no more than that.
+        found = self.looked_up("the account service", type_="ApplicationComponent")["the account service"]
+        self.assertEqual([(m["name"], m["match"]) for m in found["matches"]][:2],
+                         [("Customer accounts", "close"), ("Stock service", "close")])
+        # Without a type, a word alone offers nothing: "service" would offer every service.
+        self.assertNotIn("Customer accounts", [m["name"] for m in self.looked_up("account service")["account service"]
+                                               ["matches"]])
 
     def test_puts_an_element_of_another_type_after_those_of_the_type(self):
         found = self.looked_up("Payment", type_="ApplicationComponent")["Payment"]

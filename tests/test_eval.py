@@ -213,7 +213,100 @@ class AnAgentsRegister(Evaluation):
         self.assertEqual(s["answers"]["corrected"], 1)
 
 
+class WhatTheModelHas(Evaluation):
+    def test_an_extra_the_model_has_adds_nothing_and_keeps_the_lists_binding(self):
+        case = evaluate.Case(os.path.join(CASES, "01-several-names"))
+        run = self.prepared(case)
+        self.agent_wrote(run, SLOPPY + [
+            {"id": "e6", "kind": "element", "name": "Order", "type": "DataObject",
+             "evidence": [q("every change of an order")]},
+            {"id": "r3", "kind": "relationship", "type": "WriteAccess", "from": "e3", "to": "e6",
+             "evidence": [q("the web shop publishes every change of an order")]}])
+        s = self.quiet(evaluate.score, case, run)
+        el, rel = s["elements"], s["relationships"]
+        self.assertEqual((el["extra"], el["extra_in_the_model"]), (["Order change (e5)"], ["Order (e6)"]))
+        self.assertEqual((el["entries"], el["precision"]), (6, 0.667))  # not the case's, all the same
+        self.assertEqual((rel["extra"], rel["extra_in_the_model"]), ([], ["WriteAccess Web shop → Order (r3)"]))
+        answered = self.quiet(evaluate.answer, case, run)
+        self.assertEqual([a["answer"] for a in answered["answers"]],
+                         ["e1 --same e2", "--exact", "e1 --new", "e5 --left-out the case does not expect it",
+                          "r2 --left-out the case does not expect it"])  # e6 and r3 as the list bound them
+        s = self.quiet(evaluate.score, case, run)
+        self.assertEqual((s["bindings"]["right"], s["bindings"]["wrong"], s["bindings"]["by_rule"]), (8, [], 4))
+        self.assertEqual(s["answers"], {"given": 5, "entries": 8, "corrected": 0, "undone": 0})
+
+    def test_an_extra_the_model_has_may_be_left_out_as_well(self):
+        case = evaluate.Case(os.path.join(CASES, "01-several-names"))
+        run = self.prepared(case)
+        self.agent_wrote(run, SLOPPY + [{"id": "e6", "kind": "element", "name": "Order", "type": "DataObject",
+                                         "evidence": [q("every change of an order")]}])
+        work = os.path.join(run, "work")
+        code, out = evaluate.la_model("register", "bind", os.path.join(work, "acme-shop.trig"),
+                                      os.path.join(work, "register.json"), "e6", "--left-out", "not what changes")
+        self.assertEqual(code, 0, out)
+        answered = self.quiet(evaluate.answer, case, run)
+        self.assertNotIn("e6", [a["answer"].split()[0] for a in answered["answers"]])
+        s = self.quiet(evaluate.score, case, run)
+        self.assertEqual((s["bindings"]["wrong"], s["answers"]["undone"]), ([], 0))
+
+    def test_an_element_written_as_left_out_is_modelled_as_the_case_says(self):
+        case = evaluate.Case(os.path.join(CASES, "01-several-names"))
+        run = self.prepared(case)
+        self.agent_wrote(run, [
+            {"id": "x1", "kind": "left-out", "name": "order events feed", "reason": "a stream, not an application",
+             "evidence": [q("The order events feed went live on Monday.")]},
+            {"id": "e1", "kind": "element", "name": "Web shop", "type": "ApplicationComponent",
+             "evidence": [q("the web shop publishes every change")]},
+            {"id": "x2", "kind": "left-out", "name": "Payments", "reason": "it only reads",
+             "evidence": [q("Payments reads the order topic, nothing else")]}])
+        s = self.quiet(evaluate.score, case, run)
+        self.assertEqual((s["elements"]["missed"], s["elements"]["written_left_out"]),
+                         (["Order events", "Payments"], ["order events feed (x1)", "Payments (x2)"]))
+        answered = self.quiet(evaluate.answer, case, run)
+        payments = evaluate.prepared(run)["iris"]["elements"]["Payments"]
+        self.assertEqual([a["answer"] for a in answered["answers"]],
+                         ["x1 --new --type ApplicationComponent", f"x2 --existing {payments}", "--exact"])
+        self.assertEqual(answered["failed"], [])
+        s = self.quiet(evaluate.score, case, run)
+        self.assertEqual(s["elements"]["missed"], ["Order events", "Payments"])  # the extraction, as it was
+        self.assertEqual((s["bindings"]["right"], s["bindings"]["wrong"], s["bindings"]["undecided"]), (3, [], []))
+
+
 class Removals(Evaluation):
+    def test_the_models_relationships_of_an_element_removed_may_go_with_it(self):
+        case = evaluate.Case(os.path.join(CASES, "long-meeting"))
+        run = self.prepared(case)
+        self.agent_wrote(run, [
+            {"id": "e1", "kind": "element", "name": "Legacy ERP", "type": "ApplicationComponent", "removed": True,
+             "evidence": [q("the Legacy ERP has been with us since 2009"), q("On the first of July it is gone.")]},
+            {"id": "e2", "kind": "element", "name": "Finance ledger", "type": "ApplicationComponent",
+             "evidence": [q("The Finance ledger already exists")]},
+            {"id": "e3", "kind": "element", "name": "Warehouse", "type": "ApplicationComponent",
+             "evidence": [q("it tells the Warehouse what to expect")]},
+            {"id": "e4", "kind": "element", "name": "Payments", "type": "ApplicationComponent",
+             "evidence": [q("Payments stops sending to the ERP the day the invoicing service is live.")]},
+            {"id": "r1", "kind": "relationship", "type": "Flow", "from": "e4", "to": "e1", "removed": True,
+             "evidence": [q("Payments stops sending to the ERP the day the invoicing service is live.")]},
+            {"id": "r2", "kind": "relationship", "type": "Flow", "from": "e1", "to": "e2", "removed": True,
+             "evidence": [q("After June, the ledger has to get its figures from somewhere else", "inference")]},
+            {"id": "r3", "kind": "relationship", "type": "Flow", "from": "e1", "to": "e3",
+             "evidence": [q("the ERP raises a purchase order")]},
+            {"id": "r4", "kind": "relationship", "type": "Flow", "from": "e3", "to": "e2", "removed": True,
+             "evidence": [q("the ERP raises a purchase order")]}])  # not the model's: nothing to remove
+        s = self.quiet(evaluate.score, case, run)
+        rel, rm = s["relationships"], s["removals"]
+        self.assertEqual(rel["with_a_removed_end"], ["Flow Legacy ERP → Finance ledger (r2)"])
+        self.assertEqual(rel["extra_in_the_model"], ["Flow Legacy ERP → Warehouse (r3)"])
+        self.assertEqual(rel["extra"], ["Flow Warehouse → Finance ledger (r4)"])
+        self.assertEqual((rel["right"], rel["entries"], rel["precision"]), (1, 4, 0.333))  # r2 counts neither way
+        self.assertEqual((rm["marked"], rm["not_removed_by_the_case"]), (2, ["Flow (r4)"]))
+        answered = self.quiet(evaluate.answer, case, run)
+        self.assertEqual([a["answer"] for a in answered["answers"]],
+                         ["--exact", "r4 --left-out the case does not expect it"])
+        self.assertEqual((answered["failed"], answered["corrected"]), ([], []))
+        s = self.quiet(evaluate.score, case, run)
+        self.assertEqual(s["bindings"]["wrong"], [])
+
     def test_a_removal_not_marked_is_missed(self):
         case = evaluate.Case(os.path.join(CASES, "05-a-negation"))
         run = self.prepared(case)

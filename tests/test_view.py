@@ -198,6 +198,16 @@ class ModelAndForms(unittest.TestCase):
         self.assertEqual(forms.classes[AM4 + "ReadAccess"],
                          {"unqualified": AM4 + "accesses", "qualified": AM4 + "qualifiedAccess"})
         self.assertEqual(forms.classes[AM4 + "Serving"]["qualified"], AM4 + "qualifiedServing")
+        # What says it has no direction, and only that: a subclass with one, written with the same predicate, has one.
+        meta = "https://meta.linked.archi/"
+        undirected = [c for c in forms.classes if forms.undirected(c)]
+        self.assertEqual(sorted(undirected), [meta + "archimate3/onto#Association", meta + "archimate4/onto#Association",
+                                              meta + "basic#Association", meta + "core#Association"])
+        self.assertEqual(forms.classes[AM4 + "DirectedAssociation"]["unqualified"], AM4 + "associatedWith")
+        self.assertTrue(forms.same_ends(AM4 + "Association", ("a", "b"), ("b", "a")))
+        self.assertFalse(forms.same_ends(AM4 + "DirectedAssociation", ("a", "b"), ("b", "a")))
+        self.assertFalse(forms.same_ends(AM4 + "Flow", ("a", "b"), ("b", "a")))
+        self.assertTrue(forms.same_ends(AM4 + "Flow", ("a", "b"), ("a", "b")))
 
     def test_notice_states_the_forms_tables_license(self):
         # NOTICE says the table derives from CC BY 4.0 ontologies. A rebuild that takes classes
@@ -547,6 +557,30 @@ class AddView(Work):
         code, out = self.run_add(self.spec(spec))
         self.assertEqual(code, 0, out)
         self.assertIn("1 relationship added without a source (prov:wasDerivedFrom): link 1 (warehouse → payments)", out)
+
+    def test_draws_a_line_with_no_direction_as_its_relationship_runs(self):
+        # ArchiMate's association has no direction (arch:undirected in its metamodel): a line given from Payments to
+        # the web shop is the association from the web shop to Payments, drawn that way, and none is added.
+        boxes = {"web-shop": {"label": "Web shop", "x": 40, "y": 40},
+                 "payments": {"label": "Payments", "x": 240, "y": 40}}
+        spec = {"source": ADR, "view": {"label": "Associated"}, "nodes": boxes,
+                "links": [{"from": "web-shop", "to": "payments", "type": "Association", "create": True}]}
+        code, out = self.run_add(self.spec(spec), write=True)
+        self.assertEqual(code, 0, out)
+        association = ModelFile(self.model).select(f"SELECT ?r WHERE {{ ?r a <{AM4}Association> }}")[0]["r"]
+        for link in ({"type": "Association", "create": True}, {"relationship": association}, {}):
+            spec = {"view": {"label": "Associated again"}, "nodes": boxes,
+                    "links": [{"from": "payments", "to": "web-shop", "bends": [[300, 140], [100, 140]], **link}]}
+            code, out = self.run_add(self.spec(spec), as_json=True)
+            self.assertEqual(code, 0, out)
+            drawn = json.loads(out)["links"][0]
+            self.assertEqual((drawn["from"], drawn["to"], drawn["relationship"], drawn["added"]),
+                             ("web-shop", "payments", association, False), link)
+            self.assertEqual(drawn["route"][1:3], [[100, 140], [300, 140]], link)  # the corners, in its order
+        spec["links"] = [{"from": "payments", "to": "web-shop", "type": "Flow"}]  # a flow has a direction
+        code, out = self.run_add(self.spec(spec))
+        self.assertEqual(code, 1, out)
+        self.assertIn("no Flow relationship Payments → Web shop", out)
 
     def test_refuses_to_create_a_relationship_of_a_metamodel_the_model_does_not_conform_to(self):
         # la-gram-git check passes it: no shape of the model's metamodels names the class.

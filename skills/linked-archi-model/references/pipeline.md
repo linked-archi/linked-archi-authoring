@@ -54,17 +54,21 @@ line is a speaker's turn, and 400 lines can be 8,000 words.
 
 **3. Extract.** Make the folder `candidates/`. Give each agent the brief below with its
 placeholders filled: `SEG`, the segment's id; `FILE`, `A` and `B`, its file and lines; `SOURCE`,
-its source's id; `TITLE`, the model's name, and `MODEL`, its file; `METAMODELS`, what it conforms
-to. Write each command in full, `python3 <skill>/scripts/la-model …` with the paths: an agent
+its source's id; `TITLE`, the model's name, and `MODEL`, its file; `REGISTER`, the register's
+file; `METAMODELS`, what the model conforms to. Write each command in full, `python3 <skill>/scripts/la-model …` with the paths: an agent
 knows neither `la-model` nor the run's folder. Give it the types it may give too: `la-model types
 MODEL` lists the element and relationship types of the metamodels the model conforms to, core's and
 the model's own, as an entry names them. `la-model resolve MODEL NAME --type TYPE` refuses a type
-the model's metamodels do not have. Each agent writes `candidates/<segment>.json`.
+the model's metamodels do not have. Each agent writes `candidates/<segment>.json` with its host's
+own tool for writing files: the skill's `allowed-tools` pre-approves reading and `python3` only, and
+the host's own rules say whether writing that file needs the person's leave. Then it checks the file
+with `la-model register check MODEL REGISTER --candidates candidates/<segment>.json`, which writes
+nothing, and corrects it until the check finds nothing to correct.
 
 When the host starts the agents rather than you, write each brief to `assignments/<segment>.md`,
 for the host to hand over with the skill's folder. Ask each agent to reply with the file it wrote,
-how many entries, views and coverage ranges it holds, what it marked `unresolved`, and what it
-found unclear: a candidates file has no room for that.
+how many entries, views and coverage ranges it holds, whether its check found nothing to correct,
+what it marked `unresolved`, and what it found unclear: a candidates file has no room for that.
 
 **4. Add, then locate.**
 
@@ -73,7 +77,8 @@ la-model register import REGISTER .cache/model-work/run-1/candidates/*.json
 la-model register locate REGISTER
 ```
 
-A file with a problem is refused with the others: send it back to its agent. A quote `locate`
+A file with a problem is refused with the others: send it back to its agent, whose own check
+should have found it. A quote `locate`
 cannot place goes back to its segment's agent, with the closest line or the places it is found:
 the agent quotes it as written, or quotes more. Run `locate` again until nothing is sent back.
 
@@ -109,10 +114,13 @@ next step.
 or ask its questions in turn:
 
 1. accept the list of the same name and type? Then `bind --exact`;
-2. each entry to decide: which candidate, new, or left out and why;
+2. each entry to decide: which candidate, new (of one of the types considered: `--new --type
+   TYPE`), or left out and why; a left-out entry the person wants modelled is answered the same
+   way, `--existing` or `--new --type TYPE`;
 3. each pair possibly one thing: `--same` or `--not-same`;
 4. the relationships to add: each is added once its ends are decided, unless the person leaves it
-   out; one the text only implies, only if the person says so (`--new`);
+   out; one the text only implies, only if the person says so (`--new`); one of a type in doubt, as
+   the type the person chooses (`--new --type TYPE`);
 5. what the texts remove: the model's, to remove in la-gram, or left out;
 6. the views proposed: keep, change or drop;
 7. lines not accounted for: what they are.
@@ -145,7 +153,7 @@ to attach it to the pull request; it is not written to the model.
 ## The extracting agent's brief
 
 > Read lines A to B of FILE, a part of a text about the model TITLE, `MODEL` (it conforms to
-> METAMODELS). Where a segment comes before yours, line A is also its last; where one follows, B is
+> METAMODELS), whose register is `REGISTER`. Where a segment comes before yours, line A is also its last; where one follows, B is
 > also its first: a turn both read, so that nothing is lost where they meet. The lines just before A
 > may say what your first ones refer to: read them for that, but quote and account for lines A to B
 > only.
@@ -158,7 +166,8 @@ to attach it to the pull request; it is not written to the model.
 >   a service only where the text names one, not for every verb. Give its `name` as the text names
 >   it most clearly, every other name it uses (`names`), a `type` as the metamodel names it (with
 >   `types_considered` when in doubt, each a type of the metamodel too), a `definition` when the
->   text says what it is. The types are those `la-model types MODEL` lists.
+>   text says what it is. The types are those `la-model types MODEL` lists. A relationship's type
+>   in doubt has its `types_considered` too.
 > - Ask `la-model resolve MODEL NAME --type TYPE` about a name when it helps choose a name or a
 >   type. When it finds the model's element of the name and type, name the entry as the model does
 >   and keep the text's words in `names`: the person is asked about it in the list of the same
@@ -185,11 +194,15 @@ to attach it to the pull request; it is not written to the model.
 >   the words as written, enough to be found once. No line numbers, no IRIs. One sentence that
 >   says several things is a quote of each entry it states.
 > - Ids of your own: `SEG.e1`, `SEG.r1`, `SEG.x1`.
-> - `coverage`: the lines you read that no quote uses, by the numbers of the numbered text
->   (`cat -n FILE`): `"no-record"` for what names no architecture (greetings, the room, who
+> - `coverage`: the lines you read that no quote uses, by their numbers in FILE, counted from 1
+>   as `cat -n FILE` counts them: `"no-record"` for what names no architecture (greetings, the room, who
 >   speaks next, who decided); `"omitted"`, with a `reason`, for what the text says that the model
 >   does not record (a question answered later, an opinion, a risk raised, a reason for a change, a
 >   negation that changes nothing); `"unresolved"` for what you cannot tell.
+> - Then check the file: `la-model register check MODEL REGISTER --candidates candidates/SEG.json`.
+>   It reads it as the coordinator will add it, places your quotes, and writes nothing. Correct what
+>   it lists (a quote to give as written, or longer; a type; lines not accounted for) and run it
+>   again, until it says `nothing to correct`.
 >
 > For example, of lines 40 to 60 of a depot's meeting, another text: its segment `s1-2` and its
 > ids are the example's, not yours.

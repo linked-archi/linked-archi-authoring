@@ -319,16 +319,22 @@ class Match:
     An element entry is the case's element that goes by its name, else by another of its names; an
     element entry that the case leaves out is matched by name too. A relationship entry is the
     case's of its type between the elements its ends are. A left-out entry is the case's of its
-    name, else the one whose quotes share the most words in a row with its own.
+    name; else the case's element of its name, written as left out; else the case's left-out whose
+    quotes share the most words in a row with its own.
+
+    Given the model's contents, an entry the case does not have may be the model's: an element of its
+    name and type, the only one, or a relationship of its type between elements the model has.
     """
 
-    def __init__(self, case, entries, iris=None):
+    def __init__(self, case, entries, iris=None, contents=None):
         self.case, self.iris = case, iris or {"elements": {}, "relationships": {}}
         self.entries = [e for e in entries if isinstance(e, dict)]
         self.by_id = {e.get("id"): e for e in self.entries}
         self.element, self.element_left_out = {}, {}  # entry id -> index of the case's element, or left-out
         self.relationship, self.other_type = {}, {}  # entry id -> index of the case's relationship
         self.left_out = {}  # left-out entry id -> index of the case's left-out
+        self.written_left_out = {}  # left-out entry id -> index of the case's element it names
+        self.in_model = {}  # entry id -> IRI: an entry the case does not have, of the model's element or relationship
         for e in self.of("element"):
             own, mine = norm(e.get("name", "")), keys_of(e)
             hits = ([i for i, el in enumerate(case.elements) if own in keys_of(el)]
@@ -353,11 +359,49 @@ class Match:
         for e in self.of("left-out"):
             own = norm(e.get("name", ""))
             hits = [i for i, x in enumerate(case.left_out) if norm(x["name"]) == own]
+            if not hits and case.element_named(e.get("name", "")) is not None:
+                self.written_left_out[e["id"]] = case.element_named(e["name"])
+                continue
             if not hits:
                 best = max(((meet(e, x), i) for i, x in enumerate(case.left_out)), default=(0, None))
                 hits = [best[1]] if best[0] else []
             if hits:
                 self.left_out[e["id"]] = hits[0]
+        if contents is not None:
+            self._the_models(contents)
+
+    def _the_models(self, contents):
+        """The entries the case does not have that are the model's, as the list of the same name and type finds
+        them: an element of the entry's name and type, the only one; a relationship of its type between its ends."""
+        iri = {}  # element entry id -> the model's element it is
+        for e in self.of("element"):
+            eid = e["id"]
+            if eid in self.element:
+                iri[eid] = self.iris["elements"].get(self.case.elements[self.element[eid]]["name"])
+            elif eid not in self.element_left_out:
+                same = [x["iri"] for x in contents.elements if norm(x["label"] or "") == norm(e.get("name", ""))
+                        and type_key(x["type"]) == type_key(e.get("type"))]
+                if len(same) == 1:
+                    iri[eid] = self.in_model[eid] = same[0]
+        for e in self.of("relationship"):
+            ends = (iri.get(e.get("from")), iri.get(e.get("to")))
+            if e["id"] in self.relationship or e["id"] in self.other_type or None in ends:
+                continue
+            same = [x["iri"] for x in contents.relationships
+                    if type_key(x["type"]) == type_key(e.get("type")) and (x["source"], x["target"]) == ends]
+            if len(same) == 1:
+                self.in_model[e["id"]] = same[0]
+
+    def adds_nothing(self, e):
+        """An entry the case does not have whose element or relationship the model has, and not marked removed."""
+        return e.get("id") in self.in_model and not e.get("removed")
+
+    def goes_with_a_removal(self, e):
+        """A relationship the model has, marked removed, with an end the case removes: it goes with that element,
+        so the case need not have it, and the mark is right."""
+        return (e.get("kind") == "relationship" and bool(e.get("removed")) and e.get("id") in self.in_model
+                and any(self.case.elements[self.element[x]].get("removed")
+                        for x in (e.get("from"), e.get("to")) if x in self.element))
 
     def of(self, kind):
         return [e for e in self.entries if e.get("kind") == kind]
@@ -373,7 +417,8 @@ class Match:
 
     def wanted(self, e):
         """What the case says an element or relationship entry is: ("existing", IRI), ("new", None) or
-        ("left-out", why)."""
+        ("left-out", why). An entry it does not have is left out, unless it is the model's and adds nothing,
+        or goes with what the case removes: then it is the model's."""
         eid = e.get("id")
         if eid in self.element:
             iri = self.iris["elements"].get(self.case.elements[self.element[eid]]["name"])
@@ -383,7 +428,16 @@ class Match:
             return ("existing", iri) if iri else ("new", None)
         if eid in self.element_left_out:
             return "left-out", self.case.left_out[self.element_left_out[eid]].get("reason") or NOT_EXPECTED
+        if self.adds_nothing(e) or self.goes_with_a_removal(e):
+            return "existing", self.in_model[eid]
         return "left-out", NOT_EXPECTED
+
+    def agrees(self, e):
+        """Whether an entry is bound as the case says. One that is the model's, which the case does not have,
+        may be left out as well: the model is the same either way."""
+        want = self.wanted(e)
+        return agrees(e, want) or (want[0] == "existing" and e.get("id") in self.in_model
+                                   and state_of(e) == "left-out")
 
     def unmerged(self, skip=()):
         """Two entries of one kind that are one of the case's things, the first in the register first: (keep,
@@ -421,10 +475,12 @@ def agrees(e, want):
 
 def answer(case, run, quiet=False):
     """The person's answers as the case gives them, written with `register bind`: one entry for each thing,
-    the list of the same name and type accepted, every other entry decided, and a rule's binding the case
-    disagrees with corrected. The register as it was before is kept, for the score of the extraction."""
+    an element of the case's written as left out modelled, the list of the same name and type accepted,
+    every other entry decided, and a rule's binding the case disagrees with corrected. The register as it
+    was before is kept, for the score of the extraction."""
     prep = prepared(run)
     model, path = os.path.join(run, prep["model"]), os.path.join(run, prep["register"])
+    contents = Contents(ModelFile(model))
     if not os.path.exists(os.path.join(run, EXTRACTED)):
         shutil.copyfile(path, os.path.join(run, EXTRACTED))
     log, corrected, failed = [], [], []
@@ -450,14 +506,21 @@ def answer(case, run, quiet=False):
              if reg.entry(o) is not None}
     for a, b in sorted(pairs):  # what is still marked is two things to the case
         bind(a, "--not-same", b)
+    m = Match(case, Register(path).entries)
+    found = set(m.found("element"))
+    for eid, i in m.written_left_out.items():  # an element the case has, and no element entry is: modelled
+        if i not in found:
+            found.add(i)
+            iri = prep["iris"]["elements"].get(case.elements[i]["name"])
+            bind(eid, *(["--existing", iri] if iri else ["--new", "--type", case.elements[i]["type"]]))
     report = done(la_model("register", "review", model, path), "register review")
     if report.get("exact") or report.get("exact_relationships"):
         bind("--exact")  # the list accepted; what the case disagrees with is corrected below
-    m = Match(case, Register(path).entries, prep["iris"])
+    m = Match(case, Register(path).entries, prep["iris"], contents)
     for kind in ("element", "relationship"):
         for e in m.of(kind):
             have, want = binding_of(e), m.wanted(e)
-            if agrees(e, want):
+            if m.agrees(e):
                 continue
             if have.get("state", "unresolved") != "unresolved":
                 corrected.append({"entry": e["id"], "by": have.get("by"), "was": have.get("state"),
@@ -552,9 +615,9 @@ def score(case, run, quiet=False):
     answers, when `answer` kept it; the rest from the register as it is."""
     prep = prepared(run)
     model, path = os.path.join(run, prep["model"]), os.path.join(run, prep["register"])
-    reg = Register(path)
+    reg, contents = Register(path), Contents(ModelFile(model))
     first = Register(os.path.join(run, EXTRACTED)) if os.path.exists(os.path.join(run, EXTRACTED)) else reg
-    m0, m = Match(case, first.entries, prep["iris"]), Match(case, reg.entries, prep["iris"])
+    m0, m = Match(case, first.entries, prep["iris"], contents), Match(case, reg.entries, prep["iris"], contents)
     out = {"case": case.name, "title": case.title, "register": path, "extraction": first.path,
            "elements": _elements(case, m0), "types": _types(case, m0), "relationships": _relationships(case, m0),
            "left_out": _left_out(case, m0), "removals": _removals(case, m0), "quotes": _quotes(reg),
@@ -581,14 +644,16 @@ def score(case, run, quiet=False):
 
 def _elements(case, m):
     entries, found = m.of("element"), m.found("element")
+    others = [e for e in entries if e["id"] not in m.element and e["id"] not in m.element_left_out]
     return {"expected": len(case.elements), "entries": len(entries), "found": len(found),
             "right": len(m.element), "recall": ratio(len(found), len(case.elements)),
             "precision": ratio(len(m.element), len(entries)),
             "missed": [el["name"] for i, el in enumerate(case.elements) if i not in found],
-            "extra": [f"{e.get('name')} ({e['id']})" for e in entries
-                      if e["id"] not in m.element and e["id"] not in m.element_left_out],
+            "extra": [f"{e.get('name')} ({e['id']})" for e in others if not m.adds_nothing(e)],
+            "extra_in_the_model": [f"{e.get('name')} ({e['id']})" for e in others if m.adds_nothing(e)],
             "left_out_by_the_case": [f"{e.get('name')} ({e['id']}): {case.left_out[i].get('reason')}"
                                      for e in entries for i in [m.element_left_out.get(e["id"])] if i is not None],
+            "written_left_out": [f"{e.get('name')} ({e['id']})" for e in m.of("left-out") if e["id"] in m.written_left_out],
             "several_entries": [ids for ids in found.values() if len(ids) > 1]}
 
 
@@ -614,11 +679,15 @@ def _relationships(case, m):
     inferred = [i for i, r in enumerate(case.relationships) if r.get("origin") == "inference"]
     marked = [i for i in inferred if any(any(ev.get("origin") == "inference" for ev in m.by_id[eid].get("evidence") or [])
                                          for eid in found.get(i, []))]
+    others = [e for e in entries if e["id"] not in m.relationship and e["id"] not in m.other_type]
+    gone = {e["id"] for e in others if m.goes_with_a_removal(e)}  # neither expected nor wrong: out of the precision
     return {"expected": len(case.relationships), "entries": len(entries), "found": len(found),
             "right": len(m.relationship), "recall": ratio(len(found), len(case.relationships)),
-            "precision": ratio(len(m.relationship), len(entries)),
+            "precision": ratio(len(m.relationship), len(entries) - len(gone)),
             "missed": [label(r) for i, r in enumerate(case.relationships) if i not in found],
-            "extra": [said(e) for e in entries if e["id"] not in m.relationship and e["id"] not in m.other_type],
+            "extra": [said(e) for e in others if not m.adds_nothing(e) and e["id"] not in gone],
+            "extra_in_the_model": [said(e) for e in others if m.adds_nothing(e)],
+            "with_a_removed_end": [said(e) for e in others if e["id"] in gone],
             "other_type": [f"{said(e)}: the case's is {case.relationships[m.other_type[e['id']]]['type']}"
                            for e in entries if e["id"] in m.other_type],
             "inferred": len(inferred), "inference_marked": len(marked)}
@@ -633,7 +702,8 @@ def _left_out(case, m):
 
 
 def _removals(case, m):
-    """What the case says goes, and the entries marked removed: those of it, and the others."""
+    """What the case says goes, and the entries marked removed: those of it, the model's relationships that go
+    with an element of it, and the others."""
     wanted, marked, missed = 0, 0, []
     for kind, items in (("element", case.elements), ("relationship", case.relationships)):
         found = m.found(kind)
@@ -648,7 +718,8 @@ def _removals(case, m):
     def removes(e):
         if e["id"] in m.element:
             return bool(case.elements[m.element[e["id"]]].get("removed"))
-        return e["id"] in m.relationship and bool(case.relationships[m.relationship[e["id"]]].get("removed"))
+        return (e["id"] in m.relationship and bool(case.relationships[m.relationship[e["id"]]].get("removed"))
+                or m.goes_with_a_removal(e))
     wrong = [f"{e.get('name') or e.get('type')} ({e['id']})" for e in m.of("element") + m.of("relationship")
              if e.get("removed") and not removes(e)]
     return {"expected": wanted, "marked": marked, "missed": missed, "not_removed_by_the_case": wrong}
@@ -720,7 +791,7 @@ def _bindings(m, before=None):
             undecided.append(e["id"])
             continue
         want = m.wanted(e)
-        ok = agrees(e, want)
+        ok = m.agrees(e)
         right += ok
         if not ok:
             wrong.append(f"{e['id']}: {state}{' ' + have['iri'] if have.get('iri') else ''}; the case: "
@@ -782,10 +853,14 @@ def report(s):
     lines.append("check: ready for register spec" if ch["ready"] else
                  f"check: not ready, {ch['problems']} problems, {ch['open']} open")
     details = [("elements missed", el["missed"]), ("elements extra", el["extra"]),
+               ("elements extra the model has: they add nothing", el["extra_in_the_model"]),
                ("elements the case leaves out", el["left_out_by_the_case"]),
+               ("elements written as left out", el["written_left_out"]),
                ("one element, several entries", [", ".join(ids) for ids in el["several_entries"]]),
                ("types", [f"{w['name']} ({w['entry']}): {w['type']}, the case's {w['expected']}" for w in ty["wrong"]]),
                ("relationships missed", rel["missed"]), ("relationships extra", rel["extra"]),
+               ("relationships extra the model has: they add nothing", rel["extra_in_the_model"]),
+               ("the model's relationships marked removed with an element the case removes", rel["with_a_removed_end"]),
                ("relationships of another type", rel["other_type"]), ("left out, missed", lo["missed"]),
                ("removals not marked", rm["missed"]), ("marked removed, not by the case", rm["not_removed_by_the_case"]),
                ("left out, written as elements", lo["as_elements"]), ("views missed", v["missed"]),

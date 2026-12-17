@@ -6,9 +6,11 @@ their type, folder, relationships and views. Ranked:
   1. the same name (an element's `skos:prefLabel`, as written or as a person reads it);
   2. another name of the element (`skos:altLabel`, la-gram's "Other name");
   3. a close name; with a type, also an element of that type whose name has every word of the
-     other, or the other has every word of its ("Stock figures" and "Stock");
+     other, or the other has every word of its ("Stock figures" and "Stock"), or most of a name
+     of several words, its last word counting half ("account service" and "Customer accounts");
 
-a name's leading article aside, as a text gives it ("the ERP" is looked up as "ERP" is), and, when
+a word's plural -s aside, a name's leading article aside, as a text gives it ("the ERP" is looked up
+as "ERP" is), and, when
 a type is given, an element of another type after every element of that type. Each
 name gets a status: `one` (one element has that name, or another name, and the type), `several`,
 `close` (only close names, or the name with another type) or `none`.
@@ -154,7 +156,20 @@ def resolve_names(model, wanted, limit=LIMIT, table=None, contents=None):
 
 
 def _words(name):
-    return set(re.findall(r"\w+", str(name).casefold()))
+    """A name's words, in order, as compared: case aside, and a plural's -s ("accounts" is "account")."""
+    return [w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
+            for w in re.findall(r"\w+", str(name).casefold())]
+
+
+def _share(asked, words):
+    """How much of a name of several words another name has, 0 to 1. Its last word counts half: it often says
+    what kind of thing it is ("the account service"), as a type does, and many names end so."""
+    if len(asked) < 2:
+        return 0.0
+    weight = {}
+    for i, w in enumerate(asked):
+        weight[w] = max(weight.get(w, 0.0), 0.5 if i == len(asked) - 1 else 1.0)
+    return sum(v for w, v in weight.items() if w in words) / sum(weight.values())
 
 
 def _matches(contents, name, type_iri):
@@ -176,13 +191,18 @@ def _matches(contents, name, type_iri):
             of_type = type_iri is not None and e["type"] == type_iri
             for n in own + others:
                 sm.set_seq1(key(n))
-                words = _words(n)
+                words = set(_words(n))
                 # Of the type asked for, a name with a word more is close however long it is: "Stock figures"
                 # for "Stock". Of any type, "Order service" would offer every element named "Order".
-                if of_type and words and wanted_words and (words <= wanted_words or wanted_words <= words):
+                if of_type and words and wanted_words and (words <= set(wanted_words) or set(wanted_words) <= words):
                     within, alike = True, max(alike, sm.ratio())
                 elif sm.real_quick_ratio() >= CLOSE and sm.quick_ratio() >= CLOSE:
                     alike = max(alike, sm.ratio())
+                # Of the type asked for too, a name that has most of the words: "Customer accounts" for "account
+                # service", which letter by letter is nearer "Stock service".
+                share = _share(wanted_words, words) if of_type else 0.0
+                if share >= CLOSE:
+                    within, alike = True, max(alike, share)
             if alike < CLOSE and not within:
                 continue
             how = "close"

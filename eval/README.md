@@ -67,10 +67,14 @@ the agents `RUN/work` and the pipeline's brief, never `case.yaml` or what else i
 what is expected.
 
 **answer** is the person, answering as the case says: entries that are one thing made one
-(`--same`), what is still marked possibly one thing kept two (`--not-same`), the list of the same
-name and type accepted (`--exact`), every other element decided, and a binding by rule that the
-case disagrees with corrected. An entry the case does not have is left out. A relationship is
-answered only when the case's differs from what `register spec` would make of it: new, once its
+(`--same`), what is still marked possibly one thing kept two (`--not-same`), an element of the
+case's that the agents wrote only as left out modelled (`--existing IRI`, or `--new --type
+TYPE`), the list of the same name and type accepted (`--exact`), every other element decided, and
+a binding by rule that the case disagrees with corrected. An entry the case does not have is left
+out, unless the model has it: an element of its name and type, or a relationship of its type
+between its ends. Such an entry adds nothing, and stands, bound to the model's or left out; so
+does a relationship the model has, marked `removed`, with an end the case removes, which goes
+with that element. A relationship is answered only when the case's differs from what `register spec` would make of it: new, once its
 ends are decided, unless the model has it or the text only implies it (`--new` then, when the case
 adds it). An entry marked `removed` that the case adds as new
 loses the mark, as a person would take it out, before it is bound. It keeps the register as the agents left it in
@@ -85,11 +89,11 @@ must be ready for `register spec` and score in full: `tests/test_eval.py` runs i
 
 | Measure | Counts |
 |---|---|
-| elements | the case's elements an entry is, by any of its names (recall), and the entries that are one of them (precision); an entry for what the case leaves out counts against it; several entries for one element |
+| elements | the case's elements an entry is, by any of its names (recall), and the entries that are one of them (precision); an entry for what the case leaves out counts against it; several entries for one element; the extras, apart from those the model has, which add nothing; the case's elements written as left out |
 | types | the entry's type is the case's; for a type in doubt, the case's type and those it considered all weighed |
-| relationships | an entry of the type between the same elements; one of another type is listed apart |
+| relationships | an entry of the type between the same elements; one of another type is listed apart, and so are the extras the model has; one the model has, marked `removed`, with an end the case removes, counts neither way |
 | left out | a left-out entry of the case's name, or whose quotes share four words in a row with the case's |
-| removals | what the case says goes, marked `removed` by an entry that is it; entries marked `removed` that the case does not remove |
+| removals | what the case says goes, marked `removed` by an entry that is it; entries marked `removed` that the case does not remove, but for the model's relationships of an element it removes |
 | quotes, lines | quotes located; lines with text not accounted for |
 | views | the view of the name, or the one showing at least half of it, and how much of it it shows; of those the text asks for, how many were proposed with a quote |
 | candidates | the model's element listed first, or among the first five, by `register review` |

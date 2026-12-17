@@ -199,11 +199,12 @@ def add_content(model_path, spec_path, outdir, write=False, out=None, fix=True, 
             continue
         meant = r.get("duplicate") is True
         same = [x for x in contents.relationships
-                if x["type"] == rtype and x["source"] == source and x["target"] == target]
+                if x["type"] == rtype and forms.same_ends(rtype, (source, target), (x["source"], x["target"]))]
         if same and not meant:
             problem(where, f"the model has this {local(rtype)} already, {c(same[0]['iri'])}: "
                             "set duplicate: true if another is meant")
-        earlier = [x for x in new_rels if x["type"] == rtype and (x["source"], x["target"]) == (source, target)]
+        earlier = [x for x in new_rels
+                   if x["type"] == rtype and forms.same_ends(rtype, (source, target), (x["source"], x["target"]))]
         if earlier and not meant:
             problem(where, f"relationship {earlier[0]['n']} of the spec is the same: set duplicate: true "
                             "if two are meant")

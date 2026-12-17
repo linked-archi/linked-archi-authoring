@@ -93,8 +93,8 @@ python3 <skill>/scripts/la-model resolve MODEL.trig "Order events" "Web shop" --
 
 Do it for every name, before the spec is written, or on the spec with `--from SPEC`: the model
 may have the element under that name, under another name of it (`skos:altLabel`), under a close
-one (with `--type`, also one of that type with a word more or less: "Stock figures" and
-"Stock"), or as another type. Refer to what is there by its name in `from:` and `to:`, instead of
+one (with `--type`, also one of that type with a word more or less, "Stock figures" and "Stock",
+or with most of its words, "account service" and "Customer accounts"), or as another type. Refer to what is there by its name in `from:` and `to:`, instead of
 adding it again. `several` means the name needs the element's IRI; `close` and a name the model
 has for another type are questions: the same thing, modelled or named otherwise, or another
 thing? Ask. `resolve` decides nothing. `la-model inventory MODEL.trig` shows the types the model

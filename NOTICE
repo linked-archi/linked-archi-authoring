@@ -11,10 +11,10 @@ skills/linked-archi-model/assets/, skills/linked-archi-model/assets/element-type
 and its copy in skills/linked-archi-view/assets/ are derived from the Linked.Archi
 metamodel ontologies published at https://meta.linked.archi/: for each relationship
 class the first records the predicate and the qualified-form property those ontologies
-declare, and for each element type the second records its name, the metamodels whose
-concepts it is among, and the band their diagrams keep it in. The ontologies they
-are derived from are licensed CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/);
-each table lists them by namespace. This package contains no other copy of the
-ontologies; it binds to their namespace IRIs.
+declare, and whether they say it has no direction, and for each element type the second
+records its name, the metamodels whose concepts it is among, and the band their diagrams
+keep it in. The ontologies they are derived from are licensed CC-BY-4.0
+(https://creativecommons.org/licenses/by/4.0/); each table lists them by namespace. This
+package contains no other copy of the ontologies; it binds to their namespace IRIs.
 
 The example model under skills/linked-archi-view/assets/examples/ is invented.
