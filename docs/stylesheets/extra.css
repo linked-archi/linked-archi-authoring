@@ -1,0 +1,37 @@
+/* The Linked.Archi palette, as meta.linked.archi uses it: the primary blue, with the logo's teal for links and
+   highlights. */
+
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color:        #1565c0;
+  --md-primary-fg-color--light: #4fc3f7;
+  --md-primary-fg-color--dark:  #0d47a1;
+  --md-primary-bg-color:        #ffffff;
+  --md-primary-bg-color--light: #ffffff;
+  --md-accent-fg-color:         #00baa3;
+  --md-accent-fg-color--transparent: rgba(0, 186, 163, 0.1);
+  --md-accent-bg-color:         #ffffff;
+  --md-accent-bg-color--light:  #ffffff;
+  --md-typeset-a-color:         #1565c0;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color:        #1565c0;
+  --md-primary-fg-color--light: #5e92f3;
+  --md-primary-fg-color--dark:  #003c8f;
+  --md-primary-bg-color:        #1e1e1e;
+  --md-primary-bg-color--light: #2d2d2d;
+  --md-accent-fg-color:         #4dd9c5;
+  --md-accent-fg-color--transparent: rgba(0, 186, 163, 0.1);
+  --md-accent-bg-color:         #1e1e1e;
+  --md-accent-bg-color--light:  #2d2d2d;
+  --md-typeset-a-color:         #4dd9c5;
+}
+
+.md-header {
+  padding: 0.15rem 0;
+}
+
+/* Wide tables scroll inside the page instead of widening it. */
+.md-typeset__table {
+  max-width: 100%;
+}

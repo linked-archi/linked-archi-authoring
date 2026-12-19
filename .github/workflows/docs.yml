@@ -1,0 +1,98 @@
+# Builds the documentation for every change, in strict mode. The site on GitHub Pages is the
+# documentation of the latest release, so that it says what `apm install` of that release installs. It
+# is published when the CI run of that release's tag passes, which is when the release is published,
+# and by hand from main. Both build the tree of the latest release's tag, and deploy from main, the one
+# branch the github-pages environment accepts. Until Pages is enabled with GitHub Actions as its source,
+# the site is built and a notice says that it was not published.
+name: Documentation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('docs-{0}', github.ref) || 'docs' }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # Of the CI runs, only one for a tag that passed: its release is published.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       startsWith(github.event.workflow_run.head_branch, 'v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      publish: ${{ steps.pages.outputs.enabled }}
+    steps:
+      - name: Choose the latest release to publish
+        id: release
+        if: github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFIED_TAG: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          if [ "$GITHUB_EVENT_NAME" = workflow_run ] && [ "$VERIFIED_TAG" != "$latest" ]; then
+            echo "::notice::$VERIFIED_TAG is not the latest release, $latest: the site is not published."
+            exit 0
+          fi
+          echo "ref=refs/tags/$latest" >> "$GITHUB_OUTPUT"
+          echo "::notice::The site is built from $latest."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.release.outputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - name: Build the site
+        env:
+          NO_MKDOCS_2_WARNING: 'true'
+        run: |
+          python -m pip install -r requirements-docs.txt
+          mkdocs build --strict
+      - name: See whether GitHub Pages is enabled
+        id: pages
+        if: steps.release.outputs.ref != '' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pages" --silent 2>/dev/null; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::The site was built and not published: GitHub Pages is not enabled for this repository."
+          fi
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: steps.pages.outputs.enabled == 'true'
+        with:
+          path: out/docs-site
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deployment

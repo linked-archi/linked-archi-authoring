@@ -32,7 +32,7 @@ own, so la-gram shows what changed when, and with which tool.
 The same command draws any view to PNG (`render`), lists a model's views (`inventory`), checks
 a model's integrity (`check`), and repairs `rdf:reifies` left behind by a namespace change
 (`fix-reifies`). The skill's [SKILL.md](skills/linked-archi-view/SKILL.md) says how an agent
-uses it, and its [references](skills/linked-archi-view/references/) say how a view is
+uses it, and [spec-format.md](skills/linked-archi-view/references/spec-format.md) how a view is
 written.
 
 **linked-archi-model** adds elements and relationships to a model file, from what a source
@@ -132,6 +132,10 @@ la-gram-git's check finds in the result that the model did not have.
 
 `make check` validates the skills and runs the tests. [AGENTS.md](AGENTS.md) has the rules for
 changing the package.
+
+The documentation of the latest release is published at
+<https://linked-archi.github.io/linked-archi-authoring/>. Its pages are this README, each skill's
+`SKILL.md` and references, and the CHANGELOG; `make docs` builds them into `out/docs-site/`.
 
 ## License
 

@@ -11,7 +11,7 @@ SKILLS_DIR ?= $(HOME)/.kiro/skills
 KERNEL  ?= ../../platform/linked-archi-kernel
 
 .PHONY: help check test test-quiet skills doctor install-local uninstall-local forms example \
-        version bump release-notes release-check clean
+        docs docs-serve version bump release-notes release-check clean
 
 help:
 	@echo "check           validate the skills and run the tests"
@@ -25,6 +25,8 @@ help:
 	@echo "forms           rebuild relationship-forms.json and element-types.json from a kernel checkout"
 	@echo "                (KERNEL=path, default $(KERNEL))"
 	@echo "example         rebuild the example model, lay it out and check it with la-gram-git"
+	@echo "docs            build the documentation site, strictly, into out/docs-site/"
+	@echo "docs-serve      serve the documentation site while its pages are edited"
 	@echo "version         print the manifest version"
 	@echo "bump            set the version everywhere it is stated (TO=X.Y.Z)"
 	@echo "release-notes   print the CHANGELOG section of the manifest's version"
@@ -90,6 +92,22 @@ forms:
 # is built from fixed ids, so an unchanged builder gives a byte-identical file.
 example:
 	$(PY) tools/build_example_model.py
+
+# The documentation site, from the pages docs/ links to. MkDocs and its theme come from
+# requirements-docs.txt, into a virtual environment of their own, so that nothing is installed
+# beside the skills' Python.
+DOCS_VENV := .cache/docs-venv
+
+$(DOCS_VENV)/bin/mkdocs: requirements-docs.txt
+	$(PY) -m venv $(DOCS_VENV)
+	$(DOCS_VENV)/bin/python -m pip install --quiet -r requirements-docs.txt
+	@touch $@
+
+docs: $(DOCS_VENV)/bin/mkdocs
+	NO_MKDOCS_2_WARNING=true $(DOCS_VENV)/bin/mkdocs build --strict
+
+docs-serve: $(DOCS_VENV)/bin/mkdocs
+	NO_MKDOCS_2_WARNING=true $(DOCS_VENV)/bin/mkdocs serve --strict
 
 VERSION ?= $(shell $(PY) -c "import re,pathlib;m=re.search(r'^version:\s*(\S+)',pathlib.Path('apm.yml').read_text(),re.M);print(m.group(1).strip(chr(34)+chr(39)))")
 

@@ -9,6 +9,7 @@
 | `tools/` | maintainer scripts that build committed assets; never installed |
 | `eval/` | the evaluation of `la-model register`: invented texts, what is expected of each, and `evaluate.py`, which scores a run's register; never installed |
 | `CHANGELOG.md` | what changed, for whoever installs the package |
+| `mkdocs.yml`, `docs/` | the documentation site: `docs/` links to the README, the CHANGELOG, this file and the skills, which are its pages |
 
 ## Principles and conventions
 
@@ -53,7 +54,8 @@
    they differ. After a change to the example's builder, `make example`, which must pass
    `la-gram-git check`.
 3. **Documentation.** The skill's `SKILL.md` and `references/` describe what the commands do;
-   `README.md` stays short.
+   `README.md` stays short. They are the documentation site's pages too: `make docs` builds it
+   strictly, so a link has to name a file, and a new reference needs its line in `mkdocs.yml`'s `nav`.
 4. **`CHANGELOG.md`**, under *Unreleased*, written for someone who installs the package.
 
 ## Releasing

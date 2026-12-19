@@ -1,0 +1,104 @@
+# linked-archi-authoring's documentation. Its pages are the package's own files: the README, each skill's
+# SKILL.md and references, the CHANGELOG and AGENTS.md, which docs/ links to, so that each is written once and
+# the site says what an installed skill says. `make docs` builds it into out/docs-site/. The Documentation
+# workflow builds it for every change and publishes the latest release's.
+site_name: linked-archi-authoring
+site_url: https://linked-archi.github.io/linked-archi-authoring/
+site_description: >-
+  Agent Skills that add elements, relationships and views to a Linked.Archi model as the la-gram modeller writes
+  them, each change checked before the file is touched.
+copyright: >-
+  linked-archi-authoring is licensed under the
+  <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>.
+  ArchiMate is a registered trademark of The Open Group.
+docs_dir: docs
+site_dir: out/docs-site
+strict: true
+# No repo_url: its header widget would call GitHub's API from every reader's browser. The footer links the source.
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+# What an agent runs, not what a person reads: the skills' code, their tables and queries. The examples
+# stay, as the pages link to them.
+exclude_docs: |
+  __pycache__/
+  skills/*/scripts/
+  skills/*/assets/*.json
+  skills/*/assets/queries/
+
+theme:
+  name: material
+  language: en
+  # No web fonts: the site loads nothing from a third party.
+  font: false
+  logo: assets/favicon.svg
+  favicon: assets/favicon.svg
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences
+
+extra_css:
+  - stylesheets/extra.css
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/linked-archi/linked-archi-authoring
+      name: linked-archi-authoring on GitHub
+    - icon: fontawesome/solid/toolbox
+      link: https://tools.linked.archi/
+      name: The Linked.Archi tools
+    - icon: fontawesome/solid/book
+      link: https://meta.linked.archi/
+      name: The Linked.Archi metamodels
+
+nav:
+  - Overview: README.md
+  - linked-archi-model:
+      - Using linked-archi-model: skills/linked-archi-model/SKILL.md
+      - The spec la-model add reads: skills/linked-archi-model/references/spec-format.md
+      - From a long text to the model: skills/linked-archi-model/references/pipeline.md
+      - The register: skills/linked-archi-model/references/register.md
+      - How elements and relationships are stored: skills/linked-archi-model/references/model-serialization.md
+      - la-model and la-gram on one file: skills/linked-archi-model/references/modeller-round-trip.md
+  - linked-archi-view:
+      - Using linked-archi-view: skills/linked-archi-view/SKILL.md
+      - The spec la-view add reads: skills/linked-archi-view/references/spec-format.md
+      - Layout and routing: skills/linked-archi-view/references/layout-and-routing.md
+      - How a view is stored: skills/linked-archi-view/references/view-serialization.md
+      - la-view and la-gram on one file: skills/linked-archi-view/references/modeller-round-trip.md
+  - Release notes: CHANGELOG.md
+  - Working on it: AGENTS.md

@@ -9,6 +9,12 @@ publishes that text on GitHub when the version is tagged.
 
 ## [Unreleased]
 
+### Added
+
+- The documentation is published at <https://linked-archi.github.io/linked-archi-authoring/>: the
+  README, each skill's `SKILL.md` and references, and these release notes, as the latest release has
+  them.
+
 ## [0.4.3] - 2026-12-19
 
 ### Changed
