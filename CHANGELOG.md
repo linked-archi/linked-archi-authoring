@@ -9,6 +9,11 @@ publishes that text on GitHub when the version is tagged.
 
 ## [Unreleased]
 
+### Changed
+
+- `relationship-forms.json` and `element-types.json` name `@linked.archi/kernel` 0.1.13 as their
+  source, the kernel release with the ontologies they were built from. What they say is unchanged.
+
 ## [0.4.2] - 2026-12-17
 
 ### Added
