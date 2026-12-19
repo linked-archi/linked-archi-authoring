@@ -73,7 +73,7 @@ as a Metamodel Studio project, for a person to fine-tune in the studio.
 With [APM](https://microsoft.github.io/apm/), from the project that will use the skills:
 
 ```bash
-apm install linked-archi/linked-archi-authoring#v0.4.2
+apm install linked-archi/linked-archi-authoring#v0.4.3
 apm install /absolute/path/to/linked-archi-authoring   # a local clone
 ```
 

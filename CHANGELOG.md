@@ -9,6 +9,8 @@ publishes that text on GitHub when the version is tagged.
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-19
+
 ### Changed
 
 - `relationship-forms.json` and `element-types.json` name `@linked.archi/kernel` 0.1.13 as their
@@ -264,7 +266,8 @@ The first release.
   class of the metamodels la-gram bundles, and the license of each namespace they come from,
   with the tool that builds it.
 
-[Unreleased]: https://github.com/linked-archi/linked-archi-authoring/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/linked-archi/linked-archi-authoring/compare/v0.4.3...HEAD
+[0.4.3]: https://github.com/linked-archi/linked-archi-authoring/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/linked-archi/linked-archi-authoring/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/linked-archi/linked-archi-authoring/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/linked-archi/linked-archi-authoring/compare/v0.3.0...v0.4.0
