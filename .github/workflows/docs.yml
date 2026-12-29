@@ -2,8 +2,10 @@
 # documentation of the latest release, so that it says what `apm install` of that release installs. It
 # is published when the CI run of that release's tag passes, which is when the release is published,
 # and by hand from main. Both build the tree of the latest release's tag, and deploy from main, the one
-# branch the github-pages environment accepts. Until Pages is enabled with GitHub Actions as its source,
-# the site is built and a notice says that it was not published.
+# branch the github-pages environment accepts. MkDocs and its theme are installed in the versions that
+# requirements-docs.txt has on main, so that a security fix in one of them reaches the published pages
+# without a new release. Until Pages is enabled with GitHub Actions as its source, the site is built and
+# a notice says that it was not published.
 name: Documentation
 
 on:
@@ -56,6 +58,13 @@ jobs:
         with:
           ref: ${{ steps.release.outputs.ref }}
           persist-credentials: false
+      # A release's tree names the versions of its own day. The current ones are on this branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: docs-tools
+          sparse-checkout: requirements-docs.txt
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.14'
@@ -63,7 +72,7 @@ jobs:
         env:
           NO_MKDOCS_2_WARNING: 'true'
         run: |
-          python -m pip install -r requirements-docs.txt
+          python -m pip install -r docs-tools/requirements-docs.txt
           mkdocs build --strict
       - name: See whether GitHub Pages is enabled
         id: pages
